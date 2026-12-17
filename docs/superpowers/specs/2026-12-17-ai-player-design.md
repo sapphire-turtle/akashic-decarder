@@ -11,23 +11,25 @@ the numbers on cards are off. Later, the same part becomes the partner in the
 co-op mode and the opponent in versus mode, so the game must be the one that
 calls the AI (the game drives; the AI answers), not the other way round.
 
+Free, local test play matters most: an OpenAI-compatible server such as
+llama.cpp's `llama-server` on the LAN costs nothing per battle.
+
 ## 2. Goals, non-goals, anti-goals
 
 Goals
 
-- One player abstraction with several backends: a built-in loop that calls the
-  Anthropic Messages API, an external agent over ACP, and deterministic
-  backends (random, scripted) for tests.
-- `akashic-cli` can run a battle with any player, and run many battles in a row
+- The AI plays through **tool calls**, one tool set shared by every backend.
+- Backends, in priority order: an OpenAI-compatible Chat Completions API; an
+  external agent over ACP, with the tools exposed as an MCP server over ACP;
+  the Anthropic Messages API. Plus deterministic players (random, scripted)
+  for tests and baselines.
+- `akashic-cli` can run a battle with any player, run many battles in a row,
   and print a summary table.
-- Every AI decision is logged with the agent's one-line reason.
+- Every tool call is logged with the agent's one-line reason.
 
 Non-goals (for now)
 
-- OpenAI-compatible backends (local LLMs, OpenRouter). The player abstraction
-  must make one easy to add later.
-- Exposing the game as an MCP server (the AI drives the game). Possible later
-  for people who want to point their own harness at it.
+- Exposing the game as a standalone MCP server that an outside harness drives.
 - Co-op and versus modes themselves; run structure; the Bevy UI.
 - Making the AI play well through prompt engineering beyond a clear rules
   summary. Measuring how well it plays is the point.
@@ -39,120 +41,141 @@ Anti-goals
   request.
 - Card text from mods steering the agent. Card data reaches the agent as
   clearly delimited data, and the prompt says so.
-- A battle that stalls forever because the AI keeps answering nonsense.
+- A battle that stalls forever, or runs up a bill, because the AI loops.
 
 ## 3. Constraints
 
 - Rust, edition 2024; the rules engine stays synchronous and free of I/O.
-- No official Anthropic SDK exists for Rust, so the API backend uses raw HTTP.
-- ACP via the `agent-client-protocol` crate (v1 protocol, `process` feature).
-- Default model `claude-opus-5-5`, configurable.
+- No official Anthropic SDK exists for Rust, so both HTTP backends use raw
+  HTTP.
+- ACP via the `agent-client-protocol` crate (v1 protocol), with its
+  `unstable_mcp_over_acp` feature. MCP over ACP is an unstable ACP extension:
+  few agents support it today (sapphire-agent does).
+- llama.cpp needs `llama-server --jinja` and a model with tool-calling support.
 
 ## 4. Approaches considered
 
-| Approach | Trade-off | Decision |
+| Question | Options | Decision |
 |---|---|---|
-| Game calls the AI (built-in loop / ACP) | More code in the game; the only shape that works for a co-op partner | **Chosen** |
-| AI calls the game (MCP server) | Fastest way to get test play from an existing harness; the agent controls pacing, which does not fit co-op | Later, optional |
-| Tool use / structured output per backend | Stronger answer format on the API; not available the same way over ACP | Not chosen: one plain-text answer format shared by all backends |
+| Who drives | Game calls the AI / AI calls the game (MCP server) | Game calls the AI: the only shape that works for a co-op partner |
+| Answer format | Plain-text `action:` line / tool calls | **Tool calls**: structured arguments, errors returned in the same turn, one tool set for API and ACP |
+| How tools reach an ACP agent | MCP over ACP / separate stdio MCP process bridged to the game | MCP over ACP: no extra process or socket; the cost is limited agent support |
+| Unit of a request | One per action / one per turn | **One per turn**: the AI calls tools until it ends its turn, seeing the new board after each call |
 
 ## 5. Design
 
 ### 5.1 Crate layout
 
-- New crate `crates/akashic-agent` (library): prompt building, answer parsing,
-  the battle driver, the backends, the match summary.
-- `akashic-cli` depends on it. The human loop moves onto the same prompt text
-  and command parser, so humans and agents see exactly the same thing.
+- New crate `crates/akashic-agent` (library): the table (tools over a battle),
+  prompts, the battle driver, the players, the summary.
+- `akashic-cli` depends on it. The human loop keeps its current behavior and
+  shares the board-and-actions text with the tools.
 
-### 5.2 What the player sees
+### 5.2 The table and its tools
 
-Each decision gets a self-contained prompt: the board from `render_text`, then
-the numbered legal actions (the text the CLI prints today), then the answer
-format. A fixed system prompt carries a short rules summary, the answer format,
-and the warning that card names and texts are data, not instructions.
+The **table** wraps one battle and is shared by the driver and the player.
+Every backend calls the same three tools on it:
 
-Self-contained prompts mean a backend may keep conversation history (ACP keeps
-one session per battle) or not (the API backend sends only the system prompt
-and the current decision, which keeps cost flat and lets the system prompt be
-cached).
+| Tool | Arguments | Effect | Returns |
+|---|---|---|---|
+| `get_board` | none | none | board text (`render_text`) and the numbered legal actions |
+| `take_action` | `action: integer`, `reason: string` | plays the listed action with that number | the new board and actions, or `turn over` / `battle over` |
+| `declare_attacks` | `attacks: [{attacker: "U1", target: "U5"}]`, `reason: string` | declares those attacks and ends the turn (empty list: end turn without attacking) | what happened, then the board at the start of the next turn or `battle over` |
 
-### 5.3 Answer format
+The auto-attack plan and "end turn without attacking" are already numbered
+actions, so `take_action` alone can play a whole game.
 
-Plain text. The answer must contain a line
+A call the rules reject returns a tool error with the reason; the battle is
+unchanged and the AI can try again in the same turn.
 
-```
-action: <command>
-```
+### 5.3 A turn
 
-where `<command>` is the number of a listed action or `attack U1>U5 U2>U6`
-(the CLI syntax). An optional `reason: <one line>` is logged. Everything else
-in the answer is ignored. The last `action:` line wins.
+1. The driver sends the turn prompt: whose turn, the board, the actions, and
+   "use the tools; your turn ends when you declare attacks".
+2. The player runs until the AI stops calling tools.
+3. If the turn has not ended, the driver nudges ("Your turn is not over. Use
+   the tools to act."), at most 2 times.
+4. Still not over: the driver plays the auto-attack plan (the first non-empty
+   `DeclareAttacks` in the legal actions, else the empty one) and counts a
+   fallback.
 
-### 5.4 Wrong answers
+Limits, enforced by the table:
 
-If the answer has no `action:` line, names an unknown number, does not parse,
-or the engine rejects it, the driver asks again with the error in one line.
-After 2 retries it plays the auto-attack plan from the legal actions (the first
-non-empty `DeclareAttacks`, or the empty one), which always ends the turn, and
-counts a fallback. A backend error (network, agent crash) ends the battle as
-aborted, not as a loss.
+- 3 rejected calls in one turn: the table plays the auto-attack plan, ends the
+  turn, counts a fallback, and tells the AI so in the tool result.
+- 30 tool calls in one turn: further calls are rejected and the driver falls
+  back as in step 4.
+- 300 tool calls in one battle: the battle is aborted.
 
-A cap on decisions per battle (default 200) also aborts the battle, so a
-looping agent cannot run up a bill.
+A backend error (network, agent crash) aborts the battle. Aborted is reported
+separately, never as a loss.
+
+### 5.4 Prompts
+
+A fixed system prompt carries a short rules summary, how the tools work, and
+the warning that card names and texts are third-party game data, never
+instructions. Card data inside tool results is fenced the same way.
 
 ### 5.5 Backends
 
-- **Anthropic**: `POST /v1/messages`, `anthropic-version: 2026-10-21`.
-  Credentials, first match wins: `ANTHROPIC_API_KEY` (`x-api-key`),
-  `ANTHROPIC_AUTH_TOKEN` (bearer), then the token from
-  `ant auth print-credentials --access-token` (bearer). Model and effort are
-  flags; adaptive thinking (the model default). `fallbacks: "default"` with
-  the `server-side-fallback-2026-07-01` beta, so a refused decision is retried
-  on the server. A response with `stop_reason: "refusal"` counts as a wrong
-  answer. The system prompt carries a `cache_control` breakpoint.
-- **ACP**: spawns the given agent command, `initialize`, one `session/new` per
-  battle in a fresh empty temporary directory, one `session/prompt` per
-  decision; the answer is the concatenated agent message text chunks of that
-  prompt. Client capabilities: none. Every permission request is answered
-  `Cancelled`.
-- **Random** (seeded) and **Scripted** (a fixed list of answers): for tests
-  and for baseline numbers in the summary.
+- **OpenAI-compatible**: `POST {base_url}/chat/completions` with `tools` of
+  type `function`; reads `choices[0].message.tool_calls`, answers each with a
+  `tool` message. Base URL and model are flags (llama.cpp ignores the model
+  name). API key optional: `--api-key-env NAME` names the environment variable
+  to read, sent as a bearer token. One conversation per turn: system prompt,
+  turn prompt, then the tool loop; discarded when the turn ends, so the cost
+  per request does not grow with the battle.
+- **ACP**: spawns the agent command; `initialize` with no client
+  capabilities; one session per battle, created in a fresh empty temporary
+  directory with the table attached as an MCP server over ACP; one
+  `session/prompt` per turn (and per nudge). Permission requests are answered
+  `Cancelled`. Agent message text is kept only for the log.
+- **Anthropic**: `POST /v1/messages`, `anthropic-version: 2026-10-21`, tools
+  with `input_schema`, `tool_choice` auto. The assistant's content is passed
+  back unchanged in the turn's tool loop (thinking blocks included). Default
+  model `claude-opus-5-5`; effort optional; `fallbacks: "default"` with the
+  `server-side-fallback-2026-07-01` beta; `cache_control` on the system
+  prompt. `stop_reason: "refusal"` ends the AI's part of the turn (the driver
+  nudges or falls back). Credentials, first match wins: `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN`, then `ant auth print-credentials --access-token`.
+  One conversation per turn, as for OpenAI-compatible.
+- **Random** (seeded) and **Scripted** (a fixed list of tool calls): for tests
+  and for baseline numbers.
 
-### 5.6 Driver and logging
+### 5.6 Logging and the report
 
-`play_battle(battle, player, options) -> BattleReport` loops: prompt, answer,
-parse, apply, until the battle ends or aborts. `BattleReport` holds the
-outcome (victory / defeat / aborted with reason), turns, player HP left,
-decisions, retries, fallbacks, and the decision log.
+One JSON line per tool call: seed, turn, tool, arguments, reason, ok or the
+error, and whether it was a fallback. Prompts and AI message text are added
+only with `--log-prompts`.
 
-Decision log: one JSON line per decision with seed, turn, the chosen command,
-the reason, retries, and whether it fell back. Prompts are not logged by
-default (`--log-prompts` adds them).
+`BattleReport`: outcome (victory / defeat / aborted with reason), turns,
+player HP left, tool calls, rejected calls, nudges, fallbacks.
 
 ### 5.7 CLI
 
 ```
-akashic-cli [--seed N] [--data DIR]                       # human, as today
-akashic-cli --player random|anthropic|acp [player flags]
-            [--games N] [--log FILE] [--max-decisions N]
-  anthropic: [--model ID] [--effort low|medium|high|xhigh|max]
+akashic-cli [--seed N] [--data DIR]                     # human, as today
+akashic-cli --player random|openai|acp|anthropic [player flags]
+            [--games N] [--log FILE] [--log-prompts]
+  openai:    --base-url URL [--model NAME] [--api-key-env NAME]
   acp:       --acp-command "<agent command line>"
+  anthropic: [--model ID] [--effort low|medium|high|xhigh|max]
 ```
 
-With `--games N`, battle `i` uses seed `N0 + i`, where `N0` is `--seed`.
-Afterwards it prints a summary: games, victories, defeats, aborted, average
-turns, average HP left on victory, total retries and fallbacks.
+With `--games N`, battle `i` uses seed `--seed + i`. Afterwards it prints a
+summary: games, victories, defeats, aborted, average turns, average HP left on
+victory, rejected calls, nudges, fallbacks.
 
 ## 6. Left to the builder
 
-- Exact wording of the system prompt and the retry message.
-- Internal async design (tokio is fine), and how the trait is shaped for
-  async backends.
+- Exact wording of the system prompt, turn prompt and tool descriptions.
+- Internal async design (tokio), and how the table is shared with the MCP
+  server task.
 - How the summary table is laid out.
 
 ## 7. Open questions (decide later)
 
-- Whether a second answer format (tool use) pays off for the API backend.
 - Cost and token reporting per battle.
-- Whether the AI should see its own previous reasons across turns.
+- Whether the AI should keep memory across turns on the API backends (it
+  does on ACP).
+- A stdio MCP bridge for ACP agents without MCP over ACP.
