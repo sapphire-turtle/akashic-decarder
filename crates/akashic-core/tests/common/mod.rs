@@ -32,3 +32,18 @@ pub const MONSTERS: &str = r#"[
 pub fn library() -> Arc<CardLibrary> {
     Arc::new(CardLibrary::from_ron(CARDS, MONSTERS).expect("test library parses"))
 }
+
+pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {
+    akashic_core::BattleSetup {
+        player: akashic_core::PlayerSetup { hp: 30, max_hp: 30, attack: 2, row: akashic_core::Row::Back },
+        deck: deck.iter().map(|s| s.to_string()).collect(),
+        enemies: enemies.iter().map(|s| s.to_string()).collect(),
+        config: akashic_core::RulesConfig::default(),
+        seed: 1,
+        shuffle_deck: false,
+    }
+}
+
+pub fn battle(deck: &[&str], enemies: &[&str]) -> akashic_core::Battle {
+    akashic_core::Battle::new(library(), setup(deck, enemies)).expect("valid setup")
+}
