@@ -14,6 +14,10 @@ rand = "0.10.5"
 rand_chacha = "0.10.0"
 tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
 reqwest = { version = "0.13.5", features = ["json"] }
+agent-client-protocol = { version = "5.7.0", features = ["process", "unstable_mcp_over_acp"] }
+tempfile = "3"
 
 [dev-dependencies]
+agent-client-protocol = { version = "5.7.0", features = ["process", "unstable_mcp_over_acp"] }
+futures = "0.3"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
