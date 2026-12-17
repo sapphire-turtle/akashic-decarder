@@ -1,0 +1,9 @@
+[package]
+name = "akashic-cli"
+description = "Text front end for the Akashic Decarder combat engine, for humans and AI agents"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+akashic-core = { path = "../akashic-core" }

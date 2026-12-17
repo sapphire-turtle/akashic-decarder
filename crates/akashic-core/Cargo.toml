@@ -11,3 +11,7 @@ rand_chacha = "0.10.0"
 ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
+
+[dev-dependencies]
+rand = "0.10.5"
+rand_chacha = "0.10.0"
