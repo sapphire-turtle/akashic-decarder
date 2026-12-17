@@ -1,0 +1,98 @@
+//! A player backed by an OpenAI-compatible Chat Completions API (llama.cpp, vLLM, OpenRouter, ...).
+
+use serde_json::{Value, json};
+
+use crate::http::post_json;
+use crate::player::{BoxFuture, Player, PlayerError};
+use crate::prompt::SYSTEM_PROMPT;
+use crate::table::{Table, tool_specs};
+
+#[derive(Clone, Debug)]
+pub struct OpenAiConfig {
+    /// Up to and including the version segment, e.g. `http://192.168.1.10:8080/v1`.
+    pub base_url: String,
+    pub model: String,
+    /// Sent as a bearer token when set.
+    pub api_key: Option<String>,
+}
+
+/// The tools in Chat Completions format.
+pub fn openai_tools() -> Value {
+    Value::Array(
+        tool_specs()
+            .into_iter()
+            .map(|t| json!({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}))
+            .collect(),
+    )
+}
+
+pub struct OpenAiPlayer {
+    client: reqwest::Client,
+    cfg: OpenAiConfig,
+}
+
+impl OpenAiPlayer {
+    pub fn new(cfg: OpenAiConfig) -> Self {
+        Self { client: reqwest::Client::new(), cfg }
+    }
+
+    async fn turn(&self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
+        let url = format!("{}/chat/completions", self.cfg.base_url.trim_end_matches('/'));
+        let tools = openai_tools();
+        let mut messages = vec![
+            json!({"role": "system", "content": SYSTEM_PROMPT}),
+            json!({"role": "user", "content": prompt}),
+        ];
+        loop {
+            let body = json!({"model": self.cfg.model, "messages": messages, "tools": tools});
+            let mut request = self.client.post(&url);
+            if let Some(key) = &self.cfg.api_key {
+                request = request.bearer_auth(key);
+            }
+            let reply = post_json(request, &body).await?;
+            let message = reply["choices"][0]["message"].clone();
+            if !message.is_object() {
+                return Err(PlayerError::Backend("the response has no choices[0].message".into()));
+            }
+            let calls = message["tool_calls"].as_array().cloned().unwrap_or_default();
+            messages.push(message);
+            if calls.is_empty() {
+                return Ok(());
+            }
+            for call in calls {
+                let id = call["id"].as_str().unwrap_or("").to_string();
+                let name = call["function"]["name"].as_str().unwrap_or("");
+                let raw = &call["function"]["arguments"];
+                // Most servers send arguments as a JSON string; accept an object too.
+                let args = match raw {
+                    Value::String(s) if s.trim().is_empty() => Ok(json!({})),
+                    Value::String(s) => serde_json::from_str::<Value>(s),
+                    Value::Null => Ok(json!({})),
+                    other => Ok(other.clone()),
+                };
+                let content = match args {
+                    Ok(args) => table.call(name, &args).text,
+                    Err(e) => {
+                        let invalid = json!({"raw_arguments": raw});
+                        table.call(name, &invalid);
+                        format!("Rejected: invalid JSON in the arguments: {e}")
+                    }
+                };
+                messages.push(json!({"role": "tool", "tool_call_id": id, "content": content}));
+            }
+            if table.turn_over() || table.aborted().is_some() {
+                return Ok(());
+            }
+        }
+    }
+}
+
+impl Player for OpenAiPlayer {
+    fn begin_battle<'a>(&'a mut self, _table: &'a Table) -> BoxFuture<'a, Result<(), PlayerError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+        Box::pin(self.turn(table, prompt))
+    }
+}

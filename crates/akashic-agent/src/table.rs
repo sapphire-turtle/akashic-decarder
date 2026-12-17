@@ -263,13 +263,12 @@ impl State {
             self.record(tool, args, Some("battle over".into()), false);
             return err("battle over".into());
         }
-        if self.turn_calls > self.limits.calls_per_turn {
-            let reason = format!("call cap of {} per turn reached", self.limits.calls_per_turn);
-            self.stats.rejected += 1;
-            self.record(tool, args, Some(reason.clone()), false);
-            return err(reason);
-        }
-        match self.run(tool, args) {
+        let result = if self.turn_calls > self.limits.calls_per_turn {
+            Err(format!("call cap of {} per turn reached", self.limits.calls_per_turn))
+        } else {
+            self.run(tool, args)
+        };
+        match result {
             Ok(text) => {
                 self.record(tool, args, None, false);
                 ToolResult { text, is_error: false }

@@ -5,6 +5,8 @@
 //! See `docs/superpowers/specs/2026-12-17-ai-player-design.md`.
 
 mod driver;
+mod http;
+mod openai;
 mod player;
 mod prompt;
 mod setup;
@@ -17,3 +19,4 @@ pub use table::{CallRecord, Limits, Table, TableStats, ToolResult, ToolSpec, par
 pub use driver::{BattleReport, BattleResult, NUDGE, play_battle};
 pub use player::{BoxFuture, Player, PlayerError, RandomPlayer, ScriptedPlayer};
 pub use summary::Summary;
+pub use openai::{OpenAiConfig, OpenAiPlayer, openai_tools};
