@@ -8,12 +8,22 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use akashic_core::{
-    Action, AttackDecl, Battle, BattleSetup, CardLibrary, Phase, PlayerSetup, Row, RulesConfig, UnitId,
-    render_text,
+    Action, AttackDecl, Battle, BattleSetup, CardLibrary, Phase, PlayerSetup, Row, RulesConfig,
+    UnitId, render_text,
 };
 
-const DECK: [&str; 10] =
-    ["ember", "ember", "squire", "golem", "archer_scout", "longbow", "potion", "harden", "frost_wind", "focus"];
+const DECK: [&str; 10] = [
+    "ember",
+    "ember",
+    "squire",
+    "golem",
+    "archer_scout",
+    "longbow",
+    "potion",
+    "harden",
+    "frost_wind",
+    "focus",
+];
 const ENCOUNTER: [&str; 2] = ["slime", "bandit_archer"];
 
 struct Args {
@@ -22,7 +32,10 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut args = Args { seed: 0, data: PathBuf::from("data") };
+    let mut args = Args {
+        seed: 0,
+        data: PathBuf::from("data"),
+    };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         let value = it.next().ok_or_else(|| format!("{arg} needs a value"))?;
@@ -40,9 +53,15 @@ fn load(args: &Args) -> Result<Battle, String> {
         let path = args.data.join(name);
         std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
     };
-    let library = CardLibrary::from_ron(&read("cards.ron")?, &read("monsters.ron")?).map_err(|e| e.to_string())?;
+    let library = CardLibrary::from_ron(&read("cards.ron")?, &read("monsters.ron")?)
+        .map_err(|e| e.to_string())?;
     let setup = BattleSetup {
-        player: PlayerSetup { hp: 40, max_hp: 40, attack: 2, row: Row::Back },
+        player: PlayerSetup {
+            hp: 40,
+            max_hp: 40,
+            attack: 2,
+            row: Row::Back,
+        },
         deck: DECK.iter().map(|s| s.to_string()).collect(),
         enemies: ENCOUNTER.iter().map(|s| s.to_string()).collect(),
         config: RulesConfig::default(),
@@ -53,7 +72,11 @@ fn load(args: &Args) -> Result<Battle, String> {
 }
 
 fn describe(battle: &Battle, action: &Action) -> String {
-    let unit = |id: &UnitId| battle.unit(*id).map_or(format!("U{}", id.0), |u| format!("U{} {}", id.0, u.name));
+    let unit = |id: &UnitId| {
+        battle
+            .unit(*id)
+            .map_or(format!("U{}", id.0), |u| format!("U{} {}", id.0, u.name))
+    };
     match action {
         Action::PlayCard { card, row, target } => {
             let mut s = format!("play [C{}] {}", card.0, battle.card_def(*card).name);
@@ -72,23 +95,34 @@ fn describe(battle: &Battle, action: &Action) -> String {
             }
             s
         }
-        Action::DeclareAttacks(decls) if decls.is_empty() => "end turn without attacking".to_string(),
+        Action::DeclareAttacks(decls) if decls.is_empty() => {
+            "end turn without attacking".to_string()
+        }
         Action::DeclareAttacks(decls) => {
-            let parts: Vec<String> = decls.iter().map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target))).collect();
+            let parts: Vec<String> = decls
+                .iter()
+                .map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target)))
+                .collect();
             format!("auto attack and end turn: {}", parts.join(", "))
         }
     }
 }
 
 fn parse_unit(s: &str) -> Option<UnitId> {
-    s.strip_prefix('U').or_else(|| s.strip_prefix('u'))?.parse().ok().map(UnitId)
+    s.strip_prefix('U')
+        .or_else(|| s.strip_prefix('u'))?
+        .parse()
+        .ok()
+        .map(UnitId)
 }
 
 fn parse_attack(rest: &str) -> Result<Action, String> {
     let decls = rest
         .split_whitespace()
         .map(|pair| {
-            let (a, t) = pair.split_once('>').ok_or_else(|| format!("expected U<a>>U<t>, got {pair}"))?;
+            let (a, t) = pair
+                .split_once('>')
+                .ok_or_else(|| format!("expected U<a>>U<t>, got {pair}"))?;
             match (parse_unit(a), parse_unit(t)) {
                 (Some(attacker), Some(target)) => Ok(AttackDecl { attacker, target }),
                 _ => Err(format!("bad unit in {pair}")),

@@ -16,7 +16,10 @@ fn cli_plays_to_completion_with_first_actions() {
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{stdout}");
-    assert!(stdout.contains("Victory") || stdout.contains("Defeat"), "{stdout}");
+    assert!(
+        stdout.contains("Victory") || stdout.contains("Defeat"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -28,7 +31,12 @@ fn cli_rejects_bad_input_and_quits() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"999\nhello\nattack U0>U99\nquit\n").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"999\nhello\nattack U0>U99\nquit\n")
+        .unwrap();
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success());

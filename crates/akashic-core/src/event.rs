@@ -3,21 +3,53 @@ use crate::{CardInstanceId, Intent, Outcome, Row, SideId, Token, UnitId};
 /// Something that happened, in order. Used for animation and for AI logs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    TurnStarted { turn: u32 },
+    TurnStarted {
+        turn: u32,
+    },
     EnergySet(u32),
     Drew(CardInstanceId),
     Reshuffled,
-    IntentTelegraphed { unit: UnitId, intent: Intent },
-    CardPlayed { card: CardInstanceId, by: SideId },
-    Summoned { unit: UnitId, row: Row },
-    Equipped { card: CardInstanceId, unit: UnitId },
-    Stocked { card: CardInstanceId, slot: usize },
-    Attacked { attacker: UnitId, target: UnitId, damage: u32 },
-    Damaged { unit: UnitId, amount: u32 },
-    Healed { unit: UnitId, amount: u32 },
-    TokenAdded { unit: UnitId, token: Token },
+    IntentTelegraphed {
+        unit: UnitId,
+        intent: Intent,
+    },
+    CardPlayed {
+        card: CardInstanceId,
+        by: SideId,
+    },
+    Summoned {
+        unit: UnitId,
+        row: Row,
+    },
+    Equipped {
+        card: CardInstanceId,
+        unit: UnitId,
+    },
+    Stocked {
+        card: CardInstanceId,
+        slot: usize,
+    },
+    Attacked {
+        attacker: UnitId,
+        target: UnitId,
+        damage: u32,
+    },
+    Damaged {
+        unit: UnitId,
+        amount: u32,
+    },
+    Healed {
+        unit: UnitId,
+        amount: u32,
+    },
+    TokenAdded {
+        unit: UnitId,
+        token: Token,
+    },
     EnergyGained(u32),
-    Died { unit: UnitId },
+    Died {
+        unit: UnitId,
+    },
     HandDiscarded(Vec<CardInstanceId>),
     UpkeepPaid(u32),
     BattleEnded(Outcome),
