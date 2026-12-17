@@ -47,3 +47,27 @@ pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {
 pub fn battle(deck: &[&str], enemies: &[&str]) -> akashic_core::Battle {
     akashic_core::Battle::new(library(), setup(deck, enemies)).expect("valid setup")
 }
+
+/// Battle with a custom setup tweak.
+pub fn battle_with(
+    deck: &[&str],
+    enemies: &[&str],
+    tweak: impl FnOnce(&mut akashic_core::BattleSetup),
+) -> akashic_core::Battle {
+    let mut s = setup(deck, enemies);
+    tweak(&mut s);
+    akashic_core::Battle::new(library(), s).expect("valid setup")
+}
+
+pub fn play(b: &mut akashic_core::Battle, card: u32, row: Option<akashic_core::Row>, target: Option<u32>)
+    -> Result<Vec<akashic_core::Event>, akashic_core::ActionError> {
+    b.apply(akashic_core::Action::PlayCard {
+        card: akashic_core::CardInstanceId(card),
+        row,
+        target: target.map(akashic_core::UnitId),
+    })
+}
+
+pub fn unit_named<'a>(b: &'a akashic_core::Battle, name: &str) -> &'a akashic_core::Unit {
+    b.units().find(|u| u.name == name).unwrap_or_else(|| panic!("no unit {name}"))
+}

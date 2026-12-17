@@ -1,5 +1,7 @@
 //! The battle state machine.
 
+mod action;
+mod play;
 mod unit;
 mod zones;
 
@@ -10,6 +12,7 @@ use rand::SeedableRng;
 use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 
+pub use action::{Action, ActionError, AttackDecl};
 pub use unit::{Unit, UnitSource};
 
 use crate::{
@@ -154,6 +157,10 @@ impl Battle {
         let id = UnitId(self.next_unit_id);
         self.next_unit_id += 1;
         id
+    }
+
+    pub(crate) fn unit_mut(&mut self, id: UnitId) -> Option<&mut Unit> {
+        self.units.iter_mut().find(|u| u.id == id)
     }
 
     pub(crate) fn row_count(&self, side: crate::SideId, row: Row) -> usize {
