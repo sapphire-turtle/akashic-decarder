@@ -125,9 +125,4 @@ impl Battle {
             u.summoning_sick = false;
         }
     }
-
-    /// Ends the player's turn. Filled in by the turn cycle.
-    pub(crate) fn end_player_turn(&mut self) -> Vec<Event> {
-        Vec::new()
-    }
 }

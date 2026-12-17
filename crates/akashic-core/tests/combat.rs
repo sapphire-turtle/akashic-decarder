@@ -66,7 +66,7 @@ fn focus_fire_overkill_is_lost() {
     let ev = b.apply(Action::DeclareAttacks(vec![decl(g[0], UnitId(1)), decl(g[1], UnitId(1))])).unwrap();
     assert!(b.unit(UnitId(1)).is_none());
     assert_eq!(b.unit(UnitId(2)).unwrap().hp, 5);
-    assert_eq!(ev.iter().filter(|e| matches!(e, Event::Attacked { .. })).count(), 2);
+    assert_eq!(ev.iter().filter(|e| matches!(e, Event::Attacked { attacker, .. } if g.contains(attacker))).count(), 2);
     assert!(ev.contains(&Event::Died { unit: UnitId(1) }));
 }
 

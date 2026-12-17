@@ -2,6 +2,7 @@
 
 mod action;
 mod combat;
+mod enemy;
 mod play;
 mod unit;
 mod zones;
@@ -145,11 +146,17 @@ impl Battle {
         Ok(battle)
     }
 
-    /// Start of the player's turn: refill energy and draw up to hand size.
+    /// Start of the player's turn: refill energy, pay upkeep, draw up to hand size.
+    /// Upkeep that cannot be fully paid takes all remaining energy.
     pub(crate) fn start_player_turn(&mut self) -> Vec<Event> {
         let mut events = vec![Event::TurnStarted { turn: self.turn }];
         self.energy = self.config.max_energy;
         events.push(Event::EnergySet(self.energy));
+        let upkeep = self.upkeep().min(self.energy);
+        if upkeep > 0 {
+            self.energy -= upkeep;
+            events.push(Event::UpkeepPaid(upkeep));
+        }
         events.extend(self.draw_to_hand_size());
         events
     }
