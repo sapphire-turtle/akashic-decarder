@@ -1,0 +1,34 @@
+#![allow(dead_code)]
+
+use std::sync::Arc;
+
+use akashic_core::CardLibrary;
+
+pub const CARDS: &str = r#"[
+    (id: "spark", name: "Spark", cost: 1, kind: Phenomenon(target: EnemyUnit, effects: [Damage(3)])),
+    (id: "blizzard", name: "Blizzard", cost: 2, kind: Phenomenon(target: AllEnemies, effects: [Damage(2)])),
+    (id: "squire", name: "Squire", cost: 1, kind: Creature(attack: 1, hp: 2)),
+    (id: "golem", name: "Golem", cost: 2, kind: Creature(attack: 3, hp: 5)),
+    (id: "thorn", name: "Thorn", cost: 1, kind: Creature(attack: 2, hp: 3, keywords: [Counter])),
+    (id: "lord", name: "Lord", cost: 2, kind: Creature(attack: 6, hp: 8, upkeep: 1)),
+    (id: "bow", name: "Bow", cost: 1, kind: Equipment(attack: 1, keywords: [Ranged])),
+    (id: "shield", name: "Shield", cost: 1, kind: Equipment(defense: 2)),
+    (id: "potion", name: "Potion", cost: 1, kind: Consumable(target: None, effects: [HealPlayer(5)])),
+    (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Defense(2))])),
+    (id: "meditate", name: "Meditate", cost: 0, kind: Skill(target: None, effects: [GainEnergy(1), Draw(1)])),
+    (id: "drain", name: "Drain", cost: 1, kind: Skill(target: EnemyUnit, effects: [Damage(2), HealPlayer(2)])),
+]"#;
+
+pub const MONSTERS: &str = r#"[
+    (id: "goblin", name: "goblin", hp: 3, row: Front, target_rule: First, intents: [Attack(damage: 3)]),
+    (id: "slime", name: "slime", hp: 5, row: Front, target_rule: First, intents: [Attack(damage: 6)]),
+    (id: "archer", name: "archer", hp: 4, row: Back, keywords: [Ranged], target_rule: PreferPlayer, intents: [Attack(damage: 2)]),
+    (id: "turtle", name: "turtle", hp: 10, attack: 2, row: Front, keywords: [Counter], target_rule: LowestHp,
+        intents: [AddToken(token: Defense(1), to: SelfUnit), Attack(damage: 4)]),
+    (id: "glass_turtle", name: "glass_turtle", hp: 2, attack: 2, row: Front, keywords: [Counter], target_rule: First,
+        intents: [Attack(damage: 1)]),
+]"#;
+
+pub fn library() -> Arc<CardLibrary> {
+    Arc::new(CardLibrary::from_ron(CARDS, MONSTERS).expect("test library parses"))
+}
