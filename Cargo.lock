@@ -73,6 +73,9 @@ version = "0.1.0"
 dependencies = [
  "akashic-agent",
  "akashic-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

@@ -59,7 +59,7 @@ async fn battle_cap_aborts() {
 }
 
 fn report(result: BattleResult) -> BattleReport {
-    BattleReport { seed: 0, result, turns: 3, calls: 4, rejected: 1, nudges: 0, fallbacks: 0, log: Vec::new() }
+    BattleReport { seed: 0, result, turns: 3, calls: 4, rejected: 1, nudges: 0, fallbacks: 0, log: Vec::new(), prompts: Vec::new() }
 }
 
 #[test]

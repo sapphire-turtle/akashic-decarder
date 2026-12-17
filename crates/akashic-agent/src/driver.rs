@@ -29,6 +29,8 @@ pub struct BattleReport {
     pub nudges: u32,
     pub fallbacks: u32,
     pub log: Vec<CallRecord>,
+    /// Every prompt sent to the player, with its turn number.
+    pub prompts: Vec<(u32, String)>,
 }
 
 /// Play one battle to the end (or until it is aborted).
@@ -36,6 +38,7 @@ pub async fn play_battle(battle: Battle, seed: u64, player: &mut dyn Player, lim
     let table = Table::new(battle, seed, limits);
     let mut turns = 0;
     let mut nudges = 0;
+    let mut prompts = Vec::new();
     let result = 'battle: {
         if let Err(e) = player.begin_battle(&table).await {
             break 'battle BattleResult::Aborted(e.to_string());
@@ -53,6 +56,7 @@ pub async fn play_battle(battle: Battle, seed: u64, player: &mut dyn Player, lim
             let mut text: &str = &prompt;
             let mut turn_nudges = 0;
             loop {
+                prompts.push((table.turn(), text.to_string()));
                 if let Err(e) = player.play_turn(&table, text).await {
                     break 'battle BattleResult::Aborted(e.to_string());
                 }
@@ -82,5 +86,6 @@ pub async fn play_battle(battle: Battle, seed: u64, player: &mut dyn Player, lim
         nudges,
         fallbacks: stats.fallbacks,
         log: table.take_log(),
+        prompts,
     }
 }

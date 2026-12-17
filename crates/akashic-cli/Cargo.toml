@@ -8,3 +8,9 @@ license.workspace = true
 [dependencies]
 akashic-agent = { path = "../akashic-agent" }
 akashic-core = { path = "../akashic-core" }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+serde_json = "1.0.157"
+tempfile = "3"
