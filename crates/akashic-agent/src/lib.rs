@@ -5,6 +5,7 @@
 //! See `docs/superpowers/specs/2026-12-17-ai-player-design.md`.
 
 mod acp;
+mod anthropic;
 mod driver;
 mod http;
 mod openai;
@@ -22,3 +23,4 @@ pub use player::{BoxFuture, Player, PlayerError, RandomPlayer, ScriptedPlayer};
 pub use summary::Summary;
 pub use openai::{OpenAiConfig, OpenAiPlayer, openai_tools};
 pub use acp::AcpPlayer;
+pub use anthropic::{AnthropicConfig, AnthropicPlayer, Credentials, DEFAULT_MODEL as ANTHROPIC_DEFAULT_MODEL, anthropic_request};
