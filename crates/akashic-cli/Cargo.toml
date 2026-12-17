@@ -6,4 +6,5 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+akashic-agent = { path = "../akashic-agent" }
 akashic-core = { path = "../akashic-core" }

@@ -1,0 +1,14 @@
+[package]
+name = "akashic-agent"
+description = "AI players for Akashic Decarder: tools over a battle, turn driver and LLM backends"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+akashic-core = { path = "../akashic-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]

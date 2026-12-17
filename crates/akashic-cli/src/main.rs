@@ -5,16 +5,9 @@
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use akashic_core::{
-    Action, AttackDecl, Battle, BattleSetup, CardLibrary, Phase, PlayerSetup, Row, RulesConfig, UnitId,
-    render_text,
-};
-
-const DECK: [&str; 10] =
-    ["ember", "ember", "squire", "golem", "archer_scout", "longbow", "potion", "harden", "frost_wind", "focus"];
-const ENCOUNTER: [&str; 2] = ["slime", "bandit_archer"];
+use akashic_agent::{describe_action, parse_unit, sample_battle};
+use akashic_core::{Action, AttackDecl, Phase, render_text};
 
 struct Args {
     seed: u64,
@@ -33,55 +26,6 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     Ok(args)
-}
-
-fn load(args: &Args) -> Result<Battle, String> {
-    let read = |name: &str| {
-        let path = args.data.join(name);
-        std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let library = CardLibrary::from_ron(&read("cards.ron")?, &read("monsters.ron")?).map_err(|e| e.to_string())?;
-    let setup = BattleSetup {
-        player: PlayerSetup { hp: 40, max_hp: 40, attack: 2, row: Row::Back },
-        deck: DECK.iter().map(|s| s.to_string()).collect(),
-        enemies: ENCOUNTER.iter().map(|s| s.to_string()).collect(),
-        config: RulesConfig::default(),
-        seed: args.seed,
-        shuffle_deck: true,
-    };
-    Battle::new(Arc::new(library), setup).map_err(|e| e.to_string())
-}
-
-fn describe(battle: &Battle, action: &Action) -> String {
-    let unit = |id: &UnitId| battle.unit(*id).map_or(format!("U{}", id.0), |u| format!("U{} {}", id.0, u.name));
-    match action {
-        Action::PlayCard { card, row, target } => {
-            let mut s = format!("play [C{}] {}", card.0, battle.card_def(*card).name);
-            if let Some(row) = row {
-                s += &format!(" to {row:?} row");
-            }
-            if let Some(t) = target {
-                s += &format!(" on {}", unit(t));
-            }
-            s
-        }
-        Action::UseStocked { slot, target } => {
-            let mut s = format!("use stocked [S{slot}]");
-            if let Some(t) = target {
-                s += &format!(" on {}", unit(t));
-            }
-            s
-        }
-        Action::DeclareAttacks(decls) if decls.is_empty() => "end turn without attacking".to_string(),
-        Action::DeclareAttacks(decls) => {
-            let parts: Vec<String> = decls.iter().map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target))).collect();
-            format!("auto attack and end turn: {}", parts.join(", "))
-        }
-    }
-}
-
-fn parse_unit(s: &str) -> Option<UnitId> {
-    s.strip_prefix('U').or_else(|| s.strip_prefix('u'))?.parse().ok().map(UnitId)
 }
 
 fn parse_attack(rest: &str) -> Result<Action, String> {
@@ -106,7 +50,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let mut battle = match load(&args) {
+    let mut battle = match sample_battle(&args.data, args.seed) {
         Ok(b) => b,
         Err(e) => {
             eprintln!("Error: {e}");
@@ -125,7 +69,7 @@ fn main() {
         let actions = battle.legal_actions();
         let _ = writeln!(out, "Actions:");
         for (i, a) in actions.iter().enumerate() {
-            let _ = writeln!(out, "  {i}: {}", describe(&battle, a));
+            let _ = writeln!(out, "  {i}: {}", describe_action(&battle, a));
         }
         let _ = writeln!(out, "  attack U<a>>U<t> ...: custom attacks | quit");
         let _ = write!(out, "> ");
@@ -137,7 +81,7 @@ fn main() {
         let line = line.trim();
         let action = if line == "quit" {
             return;
-        } else if let Some(rest) = line.strip_prefix("attack") {
+        } else if let Some(rest) = line.strip_prefix("attack").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
             parse_attack(rest)
         } else {
             line.parse::<usize>()
