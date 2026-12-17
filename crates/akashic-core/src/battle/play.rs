@@ -23,7 +23,10 @@ impl Battle {
                 self.validate_target(kind, target)?;
                 Ok(self.use_stocked(slot, target))
             }
-            Action::DeclareAttacks(_) => Err(ActionError::NotImplemented),
+            Action::DeclareAttacks(decls) => {
+                self.validate_attacks(&decls)?;
+                Ok(self.declare_attacks(decls))
+            }
         }
     }
 

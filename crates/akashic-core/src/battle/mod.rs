@@ -1,6 +1,7 @@
 //! The battle state machine.
 
 mod action;
+mod combat;
 mod play;
 mod unit;
 mod zones;

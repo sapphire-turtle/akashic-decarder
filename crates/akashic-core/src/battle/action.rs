@@ -43,6 +43,4 @@ pub enum ActionError {
     DuplicateAttacker(UnitId),
     #[error("unit {attacker:?} cannot reach {target:?}")]
     UnreachableTarget { attacker: UnitId, target: UnitId },
-    #[error("not implemented yet")]
-    NotImplemented,
 }
