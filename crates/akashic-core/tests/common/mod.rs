@@ -27,6 +27,8 @@ pub const MONSTERS: &str = r#"[
         intents: [AddToken(token: Defense(1), to: SelfUnit), Attack(damage: 4)]),
     (id: "glass_turtle", name: "glass_turtle", hp: 2, attack: 2, row: Front, keywords: [Counter], target_rule: First,
         intents: [Attack(damage: 1)]),
+    (id: "brute", name: "brute", hp: 20, row: Front, target_rule: First,
+        intents: [AddToken(token: Attack(2), to: SelfUnit), Attack(damage: 3)]),
 ]"#;
 
 pub fn library() -> Arc<CardLibrary> {

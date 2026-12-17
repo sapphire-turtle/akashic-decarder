@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use crate::{
     Battle, CardKind, ENEMY_SIDE, Effect, Intent, IntentTarget, Keyword, PLAYER_SIDE, Phase, Row,
-    SideId, TargetKind, Token, Unit,
+    SideId, TargetKind, Token, Unit, UnitSource,
 };
 
 pub fn render_text(battle: &Battle) -> String {
@@ -39,6 +39,7 @@ pub fn render_text(battle: &Battle) -> String {
 
 fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
     let _ = writeln!(out, "== {title} ==");
+    let options = battle.attack_options();
     for (row, label) in [(Row::Front, "Front"), (Row::Back, "Back")] {
         let units: Vec<&Unit> = battle.units().filter(|u| u.side == side && u.row == row).collect();
         let _ = writeln!(out, "{label}:");
@@ -46,7 +47,14 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
             let _ = writeln!(out, "  (empty)");
         }
         for u in units {
-            let _ = write!(out, "  [U{}] {} HP {}/{} ATK {}", u.id.0, u.name, u.hp, u.max_hp(), u.attack());
+            let _ = write!(out, "  [U{}] {} HP {}/{}", u.id.0, u.name, u.hp, u.max_hp());
+            // A monster's own attack only matters for Counter; its attacks come from intents.
+            let monster = matches!(u.source, UnitSource::Monster(_));
+            if !monster {
+                let _ = write!(out, " ATK {}", u.attack());
+            } else if u.has_keyword(Keyword::Counter) {
+                let _ = write!(out, " counter ATK {}", u.attack());
+            }
             if u.defense() > 0 {
                 let _ = write!(out, " DEF {}", u.defense());
             }
@@ -59,7 +67,15 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
                 let _ = write!(out, " (summoning sick)");
             }
             if let Some(intent) = battle.intent(u.id) {
-                let _ = write!(out, " | intent: {}", intent_summary(intent));
+                let summary = match battle.intent_damage(u.id) {
+                    Some(damage) => format!("attack {damage}"),
+                    None => intent_summary(intent),
+                };
+                let _ = write!(out, " | intent: {summary}");
+            }
+            if let Some((_, targets)) = options.iter().find(|(id, _)| *id == u.id) {
+                let list: Vec<String> = targets.iter().map(|t| format!("U{}", t.0)).collect();
+                let _ = write!(out, " | can attack: {}", list.join(", "));
             }
             let _ = writeln!(out);
         }

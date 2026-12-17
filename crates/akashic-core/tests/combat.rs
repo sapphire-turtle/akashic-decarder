@@ -112,7 +112,7 @@ fn auto_plan_avoids_overkill() {
 
 #[test]
 fn auto_plan_covers_every_attacker() {
-    let mut b = battle_with(&["golem", "golem", "squire"], &["goblin"], |s| s.config.max_energy = 10);
+    let mut b = battle_with(&["golem", "golem", "squire"], &["goblin", "slime"], |s| s.config.max_energy = 10);
     ready_front(&mut b, &[0, 1, 2]);
     assert_eq!(b.auto_attack_plan().len(), 3);
 }

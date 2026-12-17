@@ -53,16 +53,28 @@ impl Battle {
         let hits: Vec<(UnitId, UnitId, u32)> = intents
             .iter()
             .filter_map(|&(monster, intent)| {
-                let Intent::Attack { damage } = intent else { return None };
+                let Intent::Attack { .. } = intent else { return None };
                 let target = self.monster_target(monster)?;
-                let bonus: i32 = self.unit(monster)?.tokens.iter().map(|t| if let Token::Attack(n) = t { *n } else { 0 }).sum();
-                Some((monster, target, (damage as i64 + bonus as i64).max(0) as u32))
+                Some((monster, target, self.intent_damage(monster)?))
             })
             .collect();
         if !hits.is_empty() {
             events.extend(self.resolve_attacks(hits));
         }
         events
+    }
+
+    /// Damage the monster's telegraphed attack will deal before defense: the intent's damage
+    /// plus the monster's Attack tokens. `None` if its next intent is not an attack.
+    pub fn intent_damage(&self, monster: UnitId) -> Option<u32> {
+        let Intent::Attack { damage } = *self.intent(monster)? else { return None };
+        let bonus: i64 = self
+            .unit(monster)?
+            .tokens
+            .iter()
+            .map(|t| if let Token::Attack(n) = t { *n as i64 } else { 0 })
+            .sum();
+        Some((damage as i64 + bonus).max(0) as u32)
     }
 
     /// The target a monster's attack picks by its rule, or `None` if it cannot attack.

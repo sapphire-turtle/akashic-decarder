@@ -32,7 +32,9 @@ impl Battle {
             .collect()
     }
 
-    /// Assigns a target to every attacker, avoiding damage wasted on already-doomed targets.
+    /// Assigns targets so that no damage is wasted: an attacker is left out when every target
+    /// it can reach is already doomed, and never attacks a Counter unit whose counter would
+    /// kill it.
     pub fn auto_attack_plan(&self) -> Vec<AttackDecl> {
         let mut options = self.attack_options();
         options.sort_by_key(|(id, _)| std::cmp::Reverse(self.unit(*id).map_or(0, |u| u.attack())));
@@ -50,16 +52,24 @@ impl Battle {
                 let defense = self.unit(*t).map_or(0, |u| u.defense()) as i64;
                 (a.attack() as i64 - defense).max(0)
             };
-            let alive: Vec<UnitId> = targets.iter().copied().filter(|t| left(t) > 0).collect();
-            let pool = if alive.is_empty() { targets.clone() } else { alive };
+            let safe = |t: &UnitId| {
+                let counter = self
+                    .unit(*t)
+                    .filter(|u| u.has_keyword(Keyword::Counter))
+                    .map_or(0, |u| u.attack().saturating_sub(a.defense()));
+                counter < a.hp
+            };
+            let pool: Vec<UnitId> = targets.iter().copied().filter(|t| left(t) > 0 && safe(t)).collect();
             // Prefer a kill with the least excess; otherwise hit the weakest remaining target.
-            let target = pool
+            let Some(target) = pool
                 .iter()
                 .copied()
                 .filter(|t| damage_to(t) >= left(t))
                 .min_by_key(|t| (damage_to(t) - left(t), t.0))
                 .or_else(|| pool.iter().copied().min_by_key(|t| (left(t), t.0)))
-                .expect("targets non-empty");
+            else {
+                continue;
+            };
             let dealt = damage_to(&target);
             if let Some(entry) = remaining.iter_mut().find(|(id, _)| *id == target) {
                 entry.1 -= dealt;
