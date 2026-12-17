@@ -44,3 +44,63 @@ pub enum ActionError {
     #[error("unit {attacker:?} cannot reach {target:?}")]
     UnreachableTarget { attacker: UnitId, target: UnitId },
 }
+
+impl super::Battle {
+    /// Every action `apply` would accept right now, except custom attack declarations:
+    /// for attacks it offers the auto plan and "no attacks". Build other declarations from
+    /// `attack_options()`. Empty when the battle is over.
+    pub fn legal_actions(&self) -> Vec<Action> {
+        if matches!(self.phase, super::Phase::Finished(_)) {
+            return Vec::new();
+        }
+        let targets: Vec<Option<UnitId>> =
+            std::iter::once(None).chain(self.units().map(|u| Some(u.id))).collect();
+        let mut actions = Vec::new();
+        for &card in &self.hand {
+            let rows: &[Option<Row>] = if matches!(self.card_def(card).kind, crate::CardKind::Creature { .. }) {
+                &[Some(Row::Front), Some(Row::Back)]
+            } else {
+                &[None]
+            };
+            let needs_target = self.card_needs_target(card);
+            for &row in rows {
+                for &target in &targets {
+                    if needs_target != target.is_some() {
+                        continue;
+                    }
+                    if self.validate_play(card, row, target).is_ok() {
+                        actions.push(Action::PlayCard { card, row, target });
+                    }
+                }
+            }
+        }
+        for (slot, &card) in self.stock.iter().enumerate() {
+            let (kind, _) = self.card_def(card).kind.effects().expect("consumable");
+            let needs_target = self.card_needs_target(card);
+            for &target in &targets {
+                if needs_target == target.is_some() && self.validate_target(kind, target).is_ok() {
+                    actions.push(Action::UseStocked { slot, target });
+                }
+            }
+        }
+        let plan = self.auto_attack_plan();
+        if !plan.is_empty() {
+            actions.push(Action::DeclareAttacks(plan));
+        }
+        actions.push(Action::DeclareAttacks(Vec::new()));
+        actions
+    }
+
+    /// Whether playing this card takes a unit target.
+    fn card_needs_target(&self, card: CardInstanceId) -> bool {
+        use crate::{CardKind, TargetKind};
+        match &self.card_def(card).kind {
+            CardKind::Creature { .. } => false,
+            CardKind::Equipment { .. } => true,
+            kind => matches!(
+                kind.effects().map(|(t, _)| t),
+                Some(TargetKind::AllyUnit | TargetKind::EnemyUnit | TargetKind::AnyUnit)
+            ),
+        }
+    }
+}
