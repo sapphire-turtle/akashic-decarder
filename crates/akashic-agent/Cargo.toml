@@ -10,5 +10,8 @@ akashic-core = { path = "../akashic-core" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
+rand = "0.10.5"
+rand_chacha = "0.10.0"
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync"] }
 
 [dev-dependencies]

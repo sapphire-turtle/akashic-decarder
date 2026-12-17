@@ -4,10 +4,16 @@
 //! backends or deterministic stand-ins) call those tools one turn at a time.
 //! See `docs/superpowers/specs/2026-12-17-ai-player-design.md`.
 
+mod driver;
+mod player;
 mod prompt;
 mod setup;
+mod summary;
 mod table;
 
 pub use prompt::{SYSTEM_PROMPT, actions_text, describe_action, turn_prompt};
 pub use setup::sample_battle;
 pub use table::{CallRecord, Limits, Table, TableStats, ToolResult, ToolSpec, parse_unit, tool_specs};
+pub use driver::{BattleReport, BattleResult, NUDGE, play_battle};
+pub use player::{BoxFuture, Player, PlayerError, RandomPlayer, ScriptedPlayer};
+pub use summary::Summary;

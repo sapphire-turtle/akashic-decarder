@@ -189,6 +189,11 @@ impl Table {
         self.lock().battle.phase()
     }
 
+    /// How many actions are listed right now.
+    pub fn action_count(&self) -> usize {
+        self.lock().battle.legal_actions().len()
+    }
+
     pub fn turn(&self) -> u32 {
         self.lock().battle.turn()
     }
