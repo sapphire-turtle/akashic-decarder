@@ -4,7 +4,11 @@ use crate::{CardInstanceId, Row, UnitId};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Play a card from hand. `row` is used by creatures, `target` by cards that target a unit.
-    PlayCard { card: CardInstanceId, row: Option<Row>, target: Option<UnitId> },
+    PlayCard {
+        card: CardInstanceId,
+        row: Option<Row>,
+        target: Option<UnitId>,
+    },
     /// Use a stocked consumable; costs no energy.
     UseStocked { slot: usize, target: Option<UnitId> },
     /// Declare all attacks at once. Resolves them and ends the turn.
@@ -53,15 +57,17 @@ impl super::Battle {
         if matches!(self.phase, super::Phase::Finished(_)) {
             return Vec::new();
         }
-        let targets: Vec<Option<UnitId>> =
-            std::iter::once(None).chain(self.units().map(|u| Some(u.id))).collect();
+        let targets: Vec<Option<UnitId>> = std::iter::once(None)
+            .chain(self.units().map(|u| Some(u.id)))
+            .collect();
         let mut actions = Vec::new();
         for &card in &self.hand {
-            let rows: &[Option<Row>] = if matches!(self.card_def(card).kind, crate::CardKind::Creature { .. }) {
-                &[Some(Row::Front), Some(Row::Back)]
-            } else {
-                &[None]
-            };
+            let rows: &[Option<Row>] =
+                if matches!(self.card_def(card).kind, crate::CardKind::Creature { .. }) {
+                    &[Some(Row::Front), Some(Row::Back)]
+                } else {
+                    &[None]
+                };
             let needs_target = self.card_needs_target(card);
             for &row in rows {
                 for &target in &targets {

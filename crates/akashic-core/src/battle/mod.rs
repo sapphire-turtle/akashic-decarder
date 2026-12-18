@@ -18,8 +18,8 @@ pub use action::{Action, ActionError, AttackDecl};
 pub use unit::{Unit, UnitSource};
 
 use crate::{
-    CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row,
-    RulesConfig, UnitId,
+    CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row, RulesConfig,
+    UnitId,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,7 +110,10 @@ impl Battle {
             rng: ChaCha8Rng::seed_from_u64(setup.seed),
             shuffle_deck: setup.shuffle_deck,
             cards: setup.deck.clone(),
-            deck: (0..setup.deck.len() as u32).rev().map(CardInstanceId).collect(),
+            deck: (0..setup.deck.len() as u32)
+                .rev()
+                .map(CardInstanceId)
+                .collect(),
             hand: Vec::new(),
             discard: Vec::new(),
             stock: Vec::new(),
@@ -122,7 +125,11 @@ impl Battle {
             library,
         };
         for id in &setup.enemies {
-            let def = battle.library.monster(id).ok_or_else(|| SetupError::UnknownMonster(id.clone()))?.clone();
+            let def = battle
+                .library
+                .monster(id)
+                .ok_or_else(|| SetupError::UnknownMonster(id.clone()))?
+                .clone();
             if battle.row_count(ENEMY_SIDE, def.row) >= battle.config.row_cap(def.row) {
                 return Err(SetupError::RowFull(def.row));
             }
@@ -172,7 +179,10 @@ impl Battle {
     }
 
     pub(crate) fn row_count(&self, side: crate::SideId, row: Row) -> usize {
-        self.units.iter().filter(|u| u.side == side && u.row == row).count()
+        self.units
+            .iter()
+            .filter(|u| u.side == side && u.row == row)
+            .count()
     }
 
     pub fn phase(&self) -> Phase {
@@ -209,7 +219,9 @@ impl Battle {
 
     /// Definition of a card instance. Panics on an id that does not belong to this battle.
     pub fn card_def(&self, card: CardInstanceId) -> &CardDef {
-        self.library.card(&self.cards[card.0 as usize]).expect("validated at setup")
+        self.library
+            .card(&self.cards[card.0 as usize])
+            .expect("validated at setup")
     }
 
     /// Living units, ordered by id.
@@ -228,7 +240,9 @@ impl Battle {
     /// The telegraphed next action of a monster.
     pub fn intent(&self, unit: UnitId) -> Option<&Intent> {
         let u = self.unit(unit)?;
-        let UnitSource::Monster(id) = &u.source else { return None };
+        let UnitSource::Monster(id) = &u.source else {
+            return None;
+        };
         let def = self.library.monster(id)?;
         def.intents.get(u.intent_index?)
     }

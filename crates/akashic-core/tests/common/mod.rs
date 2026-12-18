@@ -37,7 +37,12 @@ pub fn library() -> Arc<CardLibrary> {
 
 pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {
     akashic_core::BattleSetup {
-        player: akashic_core::PlayerSetup { hp: 30, max_hp: 30, attack: 2, row: akashic_core::Row::Back },
+        player: akashic_core::PlayerSetup {
+            hp: 30,
+            max_hp: 30,
+            attack: 2,
+            row: akashic_core::Row::Back,
+        },
         deck: deck.iter().map(|s| s.to_string()).collect(),
         enemies: enemies.iter().map(|s| s.to_string()).collect(),
         config: akashic_core::RulesConfig::default(),
@@ -61,8 +66,12 @@ pub fn battle_with(
     akashic_core::Battle::new(library(), s).expect("valid setup")
 }
 
-pub fn play(b: &mut akashic_core::Battle, card: u32, row: Option<akashic_core::Row>, target: Option<u32>)
-    -> Result<Vec<akashic_core::Event>, akashic_core::ActionError> {
+pub fn play(
+    b: &mut akashic_core::Battle,
+    card: u32,
+    row: Option<akashic_core::Row>,
+    target: Option<u32>,
+) -> Result<Vec<akashic_core::Event>, akashic_core::ActionError> {
     b.apply(akashic_core::Action::PlayCard {
         card: akashic_core::CardInstanceId(card),
         row,
@@ -71,5 +80,7 @@ pub fn play(b: &mut akashic_core::Battle, card: u32, row: Option<akashic_core::R
 }
 
 pub fn unit_named<'a>(b: &'a akashic_core::Battle, name: &str) -> &'a akashic_core::Unit {
-    b.units().find(|u| u.name == name).unwrap_or_else(|| panic!("no unit {name}"))
+    b.units()
+        .find(|u| u.name == name)
+        .unwrap_or_else(|| panic!("no unit {name}"))
 }

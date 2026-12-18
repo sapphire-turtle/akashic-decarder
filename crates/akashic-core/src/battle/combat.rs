@@ -8,18 +8,24 @@ use crate::{ActionError, AttackDecl, Event, Keyword, PLAYER_SIDE, Row, UnitId};
 impl Battle {
     /// Alive, not summoning-sick, and in the front row or Ranged.
     pub fn can_attack(&self, unit: UnitId) -> bool {
-        self.unit(unit)
-            .is_some_and(|u| !u.summoning_sick && (u.row == Row::Front || u.has_keyword(Keyword::Ranged)))
+        self.unit(unit).is_some_and(|u| {
+            !u.summoning_sick && (u.row == Row::Front || u.has_keyword(Keyword::Ranged))
+        })
     }
 
     /// Opposing units the attacker may target: the front row, plus the back row when the
     /// front row is empty or the attacker is Ranged. Ordered by id.
     pub fn attackable_targets(&self, attacker: UnitId) -> Vec<UnitId> {
-        let Some(a) = self.unit(attacker) else { return Vec::new() };
+        let Some(a) = self.unit(attacker) else {
+            return Vec::new();
+        };
         let opponents = || self.units.iter().filter(move |u| u.side != a.side);
         let front_empty = !opponents().any(|u| u.row == Row::Front);
         let reach_back = front_empty || a.has_keyword(Keyword::Ranged);
-        opponents().filter(|u| u.row == Row::Front || reach_back).map(|u| u.id).collect()
+        opponents()
+            .filter(|u| u.row == Row::Front || reach_back)
+            .map(|u| u.id)
+            .collect()
     }
 
     /// Every player-side unit that can attack now, with its targets.
@@ -47,7 +53,12 @@ impl Battle {
         let mut plan = Vec::new();
         for (attacker, targets) in options {
             let a = self.unit(attacker).expect("listed");
-            let left = |t: &UnitId| remaining.iter().find(|(id, _)| id == t).map_or(0, |(_, hp)| *hp);
+            let left = |t: &UnitId| {
+                remaining
+                    .iter()
+                    .find(|(id, _)| id == t)
+                    .map_or(0, |(_, hp)| *hp)
+            };
             let damage_to = |t: &UnitId| {
                 let defense = self.unit(*t).map_or(0, |u| u.defense()) as i64;
                 (a.attack() as i64 - defense).max(0)
@@ -59,7 +70,11 @@ impl Battle {
                     .map_or(0, |u| u.attack().saturating_sub(a.defense()));
                 counter < a.hp
             };
-            let pool: Vec<UnitId> = targets.iter().copied().filter(|t| left(t) > 0 && safe(t)).collect();
+            let pool: Vec<UnitId> = targets
+                .iter()
+                .copied()
+                .filter(|t| left(t) > 0 && safe(t))
+                .collect();
             // Prefer a kill with the least excess; otherwise hit the weakest remaining target.
             let Some(target) = pool
                 .iter()
@@ -91,7 +106,10 @@ impl Battle {
                 return Err(ActionError::DuplicateAttacker(d.attacker));
             }
             if !self.attackable_targets(d.attacker).contains(&d.target) {
-                return Err(ActionError::UnreachableTarget { attacker: d.attacker, target: d.target });
+                return Err(ActionError::UnreachableTarget {
+                    attacker: d.attacker,
+                    target: d.target,
+                });
             }
         }
         Ok(())
@@ -100,7 +118,13 @@ impl Battle {
     pub(crate) fn declare_attacks(&mut self, decls: Vec<AttackDecl>) -> Vec<Event> {
         let hits = decls
             .iter()
-            .map(|d| (d.attacker, d.target, self.unit(d.attacker).expect("validated").attack()))
+            .map(|d| {
+                (
+                    d.attacker,
+                    d.target,
+                    self.unit(d.attacker).expect("validated").attack(),
+                )
+            })
             .collect();
         let mut events = self.resolve_attacks(hits);
         if self.phase == Phase::PlayerTurn {
@@ -115,9 +139,16 @@ impl Battle {
         let mut events = Vec::new();
         let mut damage: Vec<(UnitId, u32)> = Vec::new();
         for (attacker, target, amount) in hits {
-            events.push(Event::Attacked { attacker, target, damage: amount });
+            events.push(Event::Attacked {
+                attacker,
+                target,
+                damage: amount,
+            });
             damage.push((target, amount));
-            if let Some(t) = self.unit(target).filter(|t| t.has_keyword(Keyword::Counter)) {
+            if let Some(t) = self
+                .unit(target)
+                .filter(|t| t.has_keyword(Keyword::Counter))
+            {
                 damage.push((attacker, t.attack()));
             }
         }

@@ -11,7 +11,13 @@ use crate::{
 pub fn render_text(battle: &Battle) -> String {
     let mut out = String::new();
     let max = battle.config().max_energy;
-    let _ = writeln!(out, "Turn {} | Energy: {}/{}", battle.turn(), battle.energy(), max);
+    let _ = writeln!(
+        out,
+        "Turn {} | Energy: {}/{}",
+        battle.turn(),
+        battle.energy(),
+        max
+    );
     if let Phase::Finished(outcome) = battle.phase() {
         let _ = writeln!(out, "Battle over: {outcome:?}");
     }
@@ -24,15 +30,36 @@ pub fn render_text(battle: &Battle) -> String {
     }
     for &card in battle.hand() {
         let def = battle.card_def(card);
-        let _ = writeln!(out, "  [C{}] {} (cost {}): {}", card.0, def.name, def.cost, card_summary(&def.kind));
+        let _ = writeln!(
+            out,
+            "  [C{}] {} (cost {}): {}",
+            card.0,
+            def.name,
+            def.cost,
+            card_summary(&def.kind)
+        );
     }
-    let _ = writeln!(out, "Stock ({}/{}):", battle.stock().len(), battle.config().stock_slots);
+    let _ = writeln!(
+        out,
+        "Stock ({}/{}):",
+        battle.stock().len(),
+        battle.config().stock_slots
+    );
     for (slot, &card) in battle.stock().iter().enumerate() {
         let def = battle.card_def(card);
         let _ = writeln!(out, "  [S{slot}] {}: {}", def.name, card_summary(&def.kind));
     }
-    let _ = writeln!(out, "Deck: {} cards | Discard: {} cards", battle.deck_len(), battle.discard().len());
-    let list: Vec<String> = battle.deck_list().into_iter().map(|(id, n)| format!("{id} x{n}")).collect();
+    let _ = writeln!(
+        out,
+        "Deck: {} cards | Discard: {} cards",
+        battle.deck_len(),
+        battle.discard().len()
+    );
+    let list: Vec<String> = battle
+        .deck_list()
+        .into_iter()
+        .map(|(id, n)| format!("{id} x{n}"))
+        .collect();
     let _ = writeln!(out, "Deck list: {}", list.join(", "));
     out
 }
@@ -41,7 +68,10 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
     let _ = writeln!(out, "== {title} ==");
     let options = battle.attack_options();
     for (row, label) in [(Row::Front, "Front"), (Row::Back, "Back")] {
-        let units: Vec<&Unit> = battle.units().filter(|u| u.side == side && u.row == row).collect();
+        let units: Vec<&Unit> = battle
+            .units()
+            .filter(|u| u.side == side && u.row == row)
+            .collect();
         let _ = writeln!(out, "{label}:");
         if units.is_empty() {
             let _ = writeln!(out, "  (empty)");
@@ -108,14 +138,27 @@ fn keywords_summary(keywords: &[Keyword]) -> String {
 
 fn card_summary(kind: &CardKind) -> String {
     match kind {
-        CardKind::Creature { attack, hp, keywords, upkeep } => {
-            let mut s = format!("creature ATK {attack} HP {hp}{}", keywords_summary(keywords));
+        CardKind::Creature {
+            attack,
+            hp,
+            keywords,
+            upkeep,
+        } => {
+            let mut s = format!(
+                "creature ATK {attack} HP {hp}{}",
+                keywords_summary(keywords)
+            );
             if *upkeep > 0 {
                 let _ = write!(s, " upkeep {upkeep}");
             }
             s
         }
-        CardKind::Equipment { attack, hp, defense, keywords } => {
+        CardKind::Equipment {
+            attack,
+            hp,
+            defense,
+            keywords,
+        } => {
             let mut parts = Vec::new();
             if *attack != 0 {
                 parts.push(format!("ATK {attack:+}"));
@@ -126,7 +169,11 @@ fn card_summary(kind: &CardKind) -> String {
             if *defense != 0 {
                 parts.push(format!("DEF +{defense}"));
             }
-            format!("equipment (ally) {}{}", parts.join(" "), keywords_summary(keywords))
+            format!(
+                "equipment (ally) {}{}",
+                parts.join(" "),
+                keywords_summary(keywords)
+            )
         }
         CardKind::Consumable { target, effects } => effects_summary("consumable", *target, effects),
         CardKind::Alteration { target, effects } => effects_summary("alteration", *target, effects),

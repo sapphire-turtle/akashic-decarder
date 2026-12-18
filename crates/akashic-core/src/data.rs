@@ -35,16 +35,31 @@ pub enum CardKind {
         #[serde(default)]
         keywords: Vec<Keyword>,
     },
-    Consumable { target: TargetKind, effects: Vec<Effect> },
-    Alteration { target: TargetKind, effects: Vec<Effect> },
-    Phenomenon { target: TargetKind, effects: Vec<Effect> },
-    Skill { target: TargetKind, effects: Vec<Effect> },
+    Consumable {
+        target: TargetKind,
+        effects: Vec<Effect>,
+    },
+    Alteration {
+        target: TargetKind,
+        effects: Vec<Effect>,
+    },
+    Phenomenon {
+        target: TargetKind,
+        effects: Vec<Effect>,
+    },
+    Skill {
+        target: TargetKind,
+        effects: Vec<Effect>,
+    },
 }
 
 impl CardKind {
     /// Creatures, equipment and consumables stay in play; the rest are one-shots.
     pub fn is_permanent(&self) -> bool {
-        matches!(self, CardKind::Creature { .. } | CardKind::Equipment { .. } | CardKind::Consumable { .. })
+        matches!(
+            self,
+            CardKind::Creature { .. } | CardKind::Equipment { .. } | CardKind::Consumable { .. }
+        )
     }
 
     /// Target kind and effects of a card that has effects (not creatures or equipment).
