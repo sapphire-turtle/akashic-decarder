@@ -1,0 +1,23 @@
+[package]
+name = "akashic-agent"
+description = "AI players for Akashic Decarder: tools over a battle, turn driver and LLM backends"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+akashic-core = { path = "../akashic-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+rand = "0.10.5"
+rand_chacha = "0.10.0"
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
+reqwest = { version = "0.13.5", features = ["json"] }
+agent-client-protocol = { version = "5.7.0", features = ["process", "unstable_mcp_over_acp"] }
+tempfile = "3"
+
+[dev-dependencies]
+agent-client-protocol = { version = "5.7.0", features = ["process", "unstable_mcp_over_acp"] }
+futures = "0.3"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "io-util"] }
