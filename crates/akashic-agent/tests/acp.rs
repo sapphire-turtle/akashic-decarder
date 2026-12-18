@@ -187,3 +187,63 @@ async fn acp_plays_a_battle() {
     })
     .await;
 }
+
+/// Read frames until a `session/cancel` notification arrives.
+async fn expect_cancel(peer: &mut Channel) {
+    loop {
+        let msg = receive(peer).await;
+        if msg["method"] == "session/cancel" {
+            assert_eq!(msg["params"]["sessionId"], "s1", "{msg}");
+            return;
+        }
+    }
+}
+
+#[tokio::test]
+async fn abort_cancels_the_agent_prompt() {
+    with_timeout(async {
+        let (transport, mut peer) = Channel::duplex();
+        let agent = tokio::spawn(async move {
+            let params = handshake(&mut peer).await;
+            let server_id = params["mcpServers"][0]["serverId"].clone();
+            let prompt = expect_request(&mut peer, "session/prompt").await;
+            for n in 0..4 {
+                call_tool(&mut peer, &server_id, n, "get_board", json!({})).await;
+            }
+            // A looping agent never ends its prompt by itself: the client must cancel it.
+            expect_cancel(&mut peer).await;
+            send(&peer, json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "cancelled"}}));
+            peer
+        });
+        let mut player = AcpPlayer::connect(transport).await.unwrap();
+        let limits = Limits { calls_per_battle: 3, ..Limits::default() };
+        let report = play_battle(common::battle(1), 1, &mut player, limits).await;
+        match report.result {
+            BattleResult::Aborted(reason) => assert!(reason.contains("call cap"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+        agent.await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn hung_prompt_times_out_and_cancels() {
+    with_timeout(async {
+        let (transport, mut peer) = Channel::duplex();
+        let agent = tokio::spawn(async move {
+            handshake(&mut peer).await;
+            expect_request(&mut peer, "session/prompt").await;
+            expect_cancel(&mut peer).await;
+            peer
+        });
+        let mut player = AcpPlayer::connect(transport).await.unwrap().with_timeout(Duration::from_millis(300));
+        let table = Table::new(common::battle(1), 1, Limits::default());
+        player.begin_battle(&table).await.unwrap();
+        let err = player.play_turn(&table, "go").await.unwrap_err();
+        let PlayerError::Backend(m) = err;
+        assert!(m.contains("timed out"), "{m}");
+        agent.await.unwrap();
+    })
+    .await;
+}

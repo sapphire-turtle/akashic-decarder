@@ -29,9 +29,17 @@ pub(crate) async fn post_json(request: reqwest::RequestBuilder, body: &Value) ->
 }
 
 fn without_url(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "timed out".into();
+    }
     let mut msg = e.to_string();
     if let Some(url) = e.url() {
         msg = msg.replace(url.as_str(), "<url>");
     }
     msg
+}
+
+/// An HTTP client whose requests give up after `timeout`.
+pub(crate) fn client(timeout: std::time::Duration) -> reqwest::Client {
+    reqwest::Client::builder().timeout(timeout).build().expect("building the HTTP client")
 }

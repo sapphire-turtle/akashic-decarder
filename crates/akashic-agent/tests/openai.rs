@@ -1,6 +1,8 @@
 mod common;
 
-use akashic_agent::{Limits, OpenAiConfig, OpenAiPlayer, Player, PlayerError, Table};
+use std::time::Duration;
+
+use akashic_agent::{DEFAULT_TIMEOUT, Limits, NUDGE, OpenAiConfig, OpenAiPlayer, Player, PlayerError, Table};
 use serde_json::{Value, json};
 
 fn tool_call(id: &str, name: &str, arguments: &str) -> Value {
@@ -13,7 +15,7 @@ fn text_reply(text: &str) -> Value {
 }
 
 fn config(base_url: String, api_key: Option<&str>) -> OpenAiConfig {
-    OpenAiConfig { base_url, model: "local".into(), api_key: api_key.map(str::to_string) }
+    OpenAiConfig { base_url, model: "local".into(), api_key: api_key.map(str::to_string), timeout: DEFAULT_TIMEOUT }
 }
 
 fn table() -> Table {
@@ -85,4 +87,34 @@ async fn http_error_aborts_readably() {
     let PlayerError::Backend(m) = err;
     assert!(m.contains("500") && m.contains("model not loaded"), "{m}");
     assert!(!m.contains("secret-key"));
+}
+
+#[tokio::test]
+async fn nudge_keeps_the_turn_conversation() {
+    let (url, rec) = common::fake_server(vec![(200, text_reply("thinking")), (200, text_reply("still"))]).await;
+    let t = table();
+    t.begin_turn();
+    let mut p = OpenAiPlayer::new(config(url, None));
+    p.play_turn(&t, "your turn").await.unwrap();
+    p.play_turn(&t, NUDGE).await.unwrap();
+    let rec = rec.lock().unwrap();
+    let msgs = rec[1].body["messages"].as_array().unwrap();
+    let roles: Vec<&str> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["system", "user", "assistant", "user"], "{msgs:?}");
+    assert_eq!(msgs[1]["content"], "your turn");
+    assert_eq!(msgs[3]["content"], NUDGE);
+}
+
+#[tokio::test]
+async fn hung_server_times_out() {
+    let url = common::hanging_server().await;
+    let t = table();
+    let mut cfg = config(url, None);
+    cfg.timeout = Duration::from_millis(300);
+    let err = tokio::time::timeout(Duration::from_secs(10), OpenAiPlayer::new(cfg).play_turn(&t, "go"))
+        .await
+        .expect("the player must give up by itself")
+        .unwrap_err();
+    let PlayerError::Backend(m) = err;
+    assert!(m.contains("timed out"), "{m}");
 }

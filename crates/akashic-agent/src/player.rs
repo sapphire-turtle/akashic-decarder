@@ -10,6 +10,9 @@ use serde_json::{Value, json};
 
 use crate::table::Table;
 
+/// How long one request to a backend may take before the battle is aborted.
+pub const DEFAULT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A failure of the backend itself (network, agent crash). Aborts the battle.

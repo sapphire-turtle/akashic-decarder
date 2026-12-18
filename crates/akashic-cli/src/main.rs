@@ -153,6 +153,7 @@ async fn make_player(args: &Args) -> Result<Box<dyn Player>, String> {
                 base_url: args.base_url.clone().unwrap_or_default(),
                 model: args.model.clone().unwrap_or_else(|| "default".into()),
                 api_key,
+                timeout: akashic_agent::DEFAULT_TIMEOUT,
             }))
         }
         Kind::Acp => Box::new(

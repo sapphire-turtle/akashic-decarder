@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use akashic_core::{Action, AttackDecl, Battle, Phase, UnitId, render_text};
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
-use crate::prompt::{actions_text, describe_action};
+use crate::prompt::{actions_text, describe_action, fence_game_data};
 
 /// Limits that keep a looping AI from stalling a battle or running up a bill.
 #[derive(Clone, Copy, Debug)]
@@ -114,11 +115,11 @@ struct State {
     seed: u64,
     limits: Limits,
     turn_start: u32,
-    counted_turn: u32,
     turn_calls: u32,
     turn_errors: u32,
     stats: TableStats,
     aborted: Option<String>,
+    abort_signal: watch::Sender<bool>,
     log: Vec<CallRecord>,
 }
 
@@ -143,11 +144,11 @@ impl Table {
             seed,
             limits,
             turn_start: turn,
-            counted_turn: turn,
             turn_calls: 0,
             turn_errors: 0,
             stats: TableStats::default(),
             aborted: None,
+            abort_signal: watch::Sender::new(false),
             log: Vec::new(),
         };
         Self { inner: Arc::new(Mutex::new(state)) }
@@ -203,6 +204,11 @@ impl Table {
         self.lock().aborted.clone()
     }
 
+    /// Becomes `true` when the battle is aborted, so a backend can stop its agent.
+    pub fn abort_signal(&self) -> watch::Receiver<bool> {
+        self.lock().abort_signal.subscribe()
+    }
+
     pub fn stats(&self) -> TableStats {
         self.lock().stats
     }
@@ -216,11 +222,10 @@ impl Table {
 impl State {
     fn board(&self) -> String {
         let actions = self.battle.legal_actions();
-        format!("{}\n{}", render_text(&self.battle), actions_text(&self.battle, &actions))
+        fence_game_data(&format!("{}\n{}", render_text(&self.battle), actions_text(&self.battle, &actions)))
     }
 
     fn reset_turn_counters(&mut self) {
-        self.counted_turn = self.battle.turn();
         self.turn_calls = 0;
         self.turn_errors = 0;
     }
@@ -244,9 +249,6 @@ impl State {
     }
 
     fn call(&mut self, tool: &str, args: &Value) -> ToolResult {
-        if self.battle.turn() != self.counted_turn {
-            self.reset_turn_counters();
-        }
         self.stats.calls += 1;
         self.turn_calls += 1;
         if let Some(reason) = &self.aborted {
@@ -255,6 +257,7 @@ impl State {
         if self.stats.calls > self.limits.calls_per_battle {
             let reason = format!("call cap of {} per battle reached", self.limits.calls_per_battle);
             self.aborted = Some(reason.clone());
+            self.abort_signal.send_replace(true);
             self.record(tool, args, Some(reason.clone()), false);
             return err(format!("{reason}; the battle is aborted"));
         }
@@ -262,6 +265,13 @@ impl State {
             self.stats.rejected += 1;
             self.record(tool, args, Some("battle over".into()), false);
             return err("battle over".into());
+        }
+        if self.battle.turn() != self.turn_start {
+            // The turn ended (declared attacks or fallback) earlier in this batch of calls.
+            // Never play a stale call on the next turn, whose action list the model has not seen.
+            self.stats.rejected += 1;
+            self.record(tool, args, Some("turn over".into()), false);
+            return err("Rejected: turn over. Wait for your next turn.".into());
         }
         let result = if self.turn_calls > self.limits.calls_per_turn {
             Err(format!("call cap of {} per turn reached", self.limits.calls_per_turn))

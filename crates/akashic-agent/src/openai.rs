@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::http::post_json;
+use crate::http::{client, post_json};
 use crate::player::{BoxFuture, Player, PlayerError};
 use crate::prompt::SYSTEM_PROMPT;
 use crate::table::{Table, tool_specs};
@@ -14,6 +14,8 @@ pub struct OpenAiConfig {
     pub model: String,
     /// Sent as a bearer token when set.
     pub api_key: Option<String>,
+    /// Per request.
+    pub timeout: std::time::Duration,
 }
 
 /// The tools in Chat Completions format.
@@ -29,20 +31,28 @@ pub fn openai_tools() -> Value {
 pub struct OpenAiPlayer {
     client: reqwest::Client,
     cfg: OpenAiConfig,
+    /// The conversation of the current turn and its turn number. Kept across
+    /// nudges, dropped when the turn changes.
+    conversation: Option<(u32, Vec<Value>)>,
 }
 
 impl OpenAiPlayer {
     pub fn new(cfg: OpenAiConfig) -> Self {
-        Self { client: reqwest::Client::new(), cfg }
+        Self { client: client(cfg.timeout), cfg, conversation: None }
     }
 
-    async fn turn(&self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
+    async fn turn(&mut self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
         let url = format!("{}/chat/completions", self.cfg.base_url.trim_end_matches('/'));
         let tools = openai_tools();
-        let mut messages = vec![
-            json!({"role": "system", "content": SYSTEM_PROMPT}),
-            json!({"role": "user", "content": prompt}),
-        ];
+        let turn = table.turn();
+        let messages = match &mut self.conversation {
+            Some((t, messages)) if *t == turn => messages,
+            slot => {
+                let start = vec![json!({"role": "system", "content": SYSTEM_PROMPT})];
+                &mut slot.insert((turn, start)).1
+            }
+        };
+        messages.push(json!({"role": "user", "content": prompt}));
         loop {
             let body = json!({"model": self.cfg.model, "messages": messages, "tools": tools});
             let mut request = self.client.post(&url);
@@ -89,6 +99,7 @@ impl OpenAiPlayer {
 
 impl Player for OpenAiPlayer {
     fn begin_battle<'a>(&'a mut self, _table: &'a Table) -> BoxFuture<'a, Result<(), PlayerError>> {
+        self.conversation = None;
         Box::pin(async { Ok(()) })
     }
 

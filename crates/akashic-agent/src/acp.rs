@@ -8,13 +8,15 @@ use agent_client_protocol::mcp_server::{McpOutcome, McpRequest, McpRequestContex
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
 use agent_client_protocol::v1::schema::{
-    ContentBlock, ContentChunk, InitializeRequest, McpError, RequestPermissionOutcome, RequestPermissionRequest,
+    CancelNotification, ContentBlock, ContentChunk, InitializeRequest, McpError, RequestPermissionOutcome, RequestPermissionRequest,
     RequestPermissionResponse, SessionNotification, SessionUpdate,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage};
 use agent_client_protocol::{AcpAgent, Agent, BoxFuture as AcpFuture, Client, ConnectTo, NullRun};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::player::DEFAULT_TIMEOUT;
 
 use crate::player::{BoxFuture, Player, PlayerError};
 use crate::table::{Table, tool_specs};
@@ -64,12 +66,13 @@ fn mcp_outcome(table: &Table, method: &str, params: Value) -> McpOutcome {
 
 enum Command {
     NewSession { table: Table, reply: oneshot::Sender<Result<(), String>> },
-    Prompt { text: String, reply: oneshot::Sender<Result<String, String>> },
+    Prompt { text: String, abort: watch::Receiver<bool>, timeout: std::time::Duration, reply: oneshot::Sender<Result<String, String>> },
 }
 
 /// An ACP agent driven by the game. One session per battle.
 pub struct AcpPlayer {
     commands: mpsc::Sender<Command>,
+    timeout: std::time::Duration,
     /// Agent message text of the last turn, for the log.
     pub last_message: String,
 }
@@ -120,12 +123,19 @@ impl AcpPlayer {
                                     session = Some(s);
                                 }));
                             }
-                            Command::Prompt { text, reply } => {
+                            Command::Prompt { text, abort, timeout, reply } => {
                                 let result = match session.as_mut() {
-                                    Some((s, _)) => prompt(s, text).await,
+                                    Some((s, _)) => prompt(s, text, abort, timeout).await,
                                     None => Err("no session".to_string()),
                                 };
-                                let _ = reply.send(result);
+                                // A cancelled session is not reused: its prompt may still be running.
+                                if let Ok(PromptEnd::Cancelled) | Err(_) = &result {
+                                    session = None;
+                                }
+                                let _ = reply.send(result.map(|end| match end {
+                                    PromptEnd::Done(text) => text,
+                                    PromptEnd::Cancelled => String::new(),
+                                }));
                             }
                         }
                     }
@@ -137,10 +147,17 @@ impl AcpPlayer {
             }
         });
         match ready_rx.await {
-            Ok(Ok(())) => Ok(Self { commands, last_message: String::new() }),
+            Ok(Ok(())) => Ok(Self { commands, timeout: DEFAULT_TIMEOUT, last_message: String::new() }),
             Ok(Err(e)) => Err(PlayerError::Backend(format!("agent initialize failed: {e}"))),
             Err(_) => Err(PlayerError::Backend("agent disconnected during initialize".into())),
         }
+    }
+
+    /// Limit how long one prompt may take (default [`DEFAULT_TIMEOUT`]). On timeout the
+    /// prompt is cancelled and the battle aborts.
+    pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     async fn new_session(&mut self, table: &Table) -> Result<(), PlayerError> {
@@ -151,9 +168,10 @@ impl AcpPlayer {
             .map_err(|e| PlayerError::Backend(format!("session/new failed: {e}")))
     }
 
-    async fn prompt(&mut self, text: &str) -> Result<(), PlayerError> {
+    async fn prompt(&mut self, table: &Table, text: &str) -> Result<(), PlayerError> {
         let (reply, rx) = oneshot::channel();
-        self.send(Command::Prompt { text: text.to_string(), reply }).await?;
+        let command = Command::Prompt { text: text.to_string(), abort: table.abort_signal(), timeout: self.timeout, reply };
+        self.send(command).await?;
         let message = rx.await.map_err(|_| disconnected())?.map_err(|e| PlayerError::Backend(format!("prompt failed: {e}")))?;
         self.last_message = message;
         Ok(())
@@ -168,16 +186,36 @@ fn disconnected() -> PlayerError {
     PlayerError::Backend("agent disconnected".into())
 }
 
+enum PromptEnd {
+    /// The agent ended its prompt turn; its message text.
+    Done(String),
+    /// The battle was aborted and the prompt cancelled.
+    Cancelled,
+}
+
 /// Send one prompt and read the session until its response. Permission requests
-/// are refused; agent message text is collected.
-async fn prompt(session: &mut ActiveSession<'static, Agent>, text: String) -> Result<String, String> {
+/// are refused; agent message text is collected. When the battle is aborted, or
+/// the prompt runs past `timeout`, the prompt is cancelled (`session/cancel`).
+async fn prompt(
+    session: &mut ActiveSession<'static, Agent>,
+    text: String,
+    mut abort: watch::Receiver<bool>,
+    timeout: std::time::Duration,
+) -> Result<PromptEnd, String> {
     session.send_prompt(text).map_err(|e| e.to_string())?;
     let mut output = String::new();
-    loop {
-        match session.read_update().await.map_err(|e| e.to_string())? {
+    let deadline = tokio::time::sleep(timeout);
+    tokio::pin!(deadline);
+    let reason = loop {
+        let message = tokio::select! {
+            message = session.read_update() => message.map_err(|e| e.to_string())?,
+            _ = abort.wait_for(|aborted| *aborted) => break None,
+            _ = &mut deadline => break Some(format!("timed out after {}s", timeout.as_secs_f32())),
+        };
+        match message {
             SessionMessage::PromptResponse(response) => {
                 response.map_err(|e| e.to_string())?;
-                return Ok(output);
+                return Ok(PromptEnd::Done(output));
             }
             SessionMessage::Message(dispatch) => {
                 MatchDispatch::new(dispatch.into_raw())
@@ -199,6 +237,12 @@ async fn prompt(session: &mut ActiveSession<'static, Agent>, text: String) -> Re
             }
             _ => {}
         }
+    };
+    let cancel = CancelNotification::new(session.session_id().clone());
+    let _ = session.connection().send_notification(cancel);
+    match reason {
+        None => Ok(PromptEnd::Cancelled),
+        Some(reason) => Err(reason),
     }
 }
 
@@ -207,7 +251,7 @@ impl Player for AcpPlayer {
         Box::pin(self.new_session(table))
     }
 
-    fn play_turn<'a>(&'a mut self, _table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
-        Box::pin(self.prompt(prompt))
+    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+        Box::pin(self.prompt(table, prompt))
     }
 }

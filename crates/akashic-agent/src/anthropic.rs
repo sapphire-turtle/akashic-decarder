@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde_json::{Value, json};
 
-use crate::http::post_json;
+use crate::http::{client, post_json};
 use crate::player::{BoxFuture, Player, PlayerError};
 use crate::prompt::SYSTEM_PROMPT;
 use crate::table::{Table, tool_specs};
@@ -58,11 +58,13 @@ pub struct AnthropicConfig {
     pub effort: Option<String>,
     /// `https://api.anthropic.com` (tests point it elsewhere).
     pub base_url: String,
+    /// Per request.
+    pub timeout: std::time::Duration,
 }
 
 impl Default for AnthropicConfig {
     fn default() -> Self {
-        Self { model: DEFAULT_MODEL.into(), effort: None, base_url: "https://api.anthropic.com".into() }
+        Self { model: DEFAULT_MODEL.into(), effort: None, base_url: "https://api.anthropic.com".into(), timeout: crate::player::DEFAULT_TIMEOUT }
     }
 }
 
@@ -90,16 +92,24 @@ pub struct AnthropicPlayer {
     client: reqwest::Client,
     cfg: AnthropicConfig,
     creds: Credentials,
+    /// The conversation of the current turn and its turn number. Kept across
+    /// nudges, dropped when the turn changes.
+    conversation: Option<(u32, Vec<Value>)>,
 }
 
 impl AnthropicPlayer {
     pub fn new(cfg: AnthropicConfig, creds: Credentials) -> Self {
-        Self { client: reqwest::Client::new(), cfg, creds }
+        Self { client: client(cfg.timeout), cfg, creds, conversation: None }
     }
 
-    async fn turn(&self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
+    async fn turn(&mut self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
         let url = format!("{}/v1/messages", self.cfg.base_url.trim_end_matches('/'));
-        let mut messages = vec![json!({"role": "user", "content": prompt})];
+        let turn = table.turn();
+        let messages = match &mut self.conversation {
+            Some((t, messages)) if *t == turn => messages,
+            slot => &mut slot.insert((turn, Vec::new())).1,
+        };
+        push_user_text(messages, prompt);
         loop {
             let mut request = self
                 .client
@@ -110,7 +120,7 @@ impl AnthropicPlayer {
                 Credentials::ApiKey(key) => request.header("x-api-key", key),
                 Credentials::Bearer(token) => request.bearer_auth(token),
             };
-            let reply = post_json(request, &anthropic_request(&self.cfg, &messages)).await?;
+            let reply = post_json(request, &anthropic_request(&self.cfg, messages)).await?;
             if reply["stop_reason"] == "refusal" {
                 return Ok(());
             }
@@ -139,8 +149,23 @@ impl AnthropicPlayer {
     }
 }
 
+/// Add text as a user turn. After a refusal the last message is already a user
+/// turn; the text joins it, so roles keep alternating.
+fn push_user_text(messages: &mut Vec<Value>, text: &str) {
+    if let Some(last) = messages.last_mut().filter(|m| m["role"] == "user") {
+        let block = json!({"type": "text", "text": text});
+        match &mut last["content"] {
+            Value::Array(blocks) => blocks.push(block),
+            content => *content = json!([{"type": "text", "text": content.take()}, block]),
+        }
+        return;
+    }
+    messages.push(json!({"role": "user", "content": text}));
+}
+
 impl Player for AnthropicPlayer {
     fn begin_battle<'a>(&'a mut self, _table: &'a Table) -> BoxFuture<'a, Result<(), PlayerError>> {
+        self.conversation = None;
         Box::pin(async { Ok(()) })
     }
 

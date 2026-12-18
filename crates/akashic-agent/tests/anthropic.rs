@@ -1,10 +1,12 @@
 mod common;
 
-use akashic_agent::{AnthropicConfig, AnthropicPlayer, Credentials, Limits, Player, PlayerError, SYSTEM_PROMPT, Table};
+use std::time::Duration;
+
+use akashic_agent::{DEFAULT_TIMEOUT, NUDGE, AnthropicConfig, AnthropicPlayer, Credentials, Limits, Player, PlayerError, SYSTEM_PROMPT, Table};
 use serde_json::{Value, json};
 
 fn config(base_url: String, effort: Option<&str>) -> AnthropicConfig {
-    AnthropicConfig { model: "claude-opus-5-5".into(), effort: effort.map(str::to_string), base_url }
+    AnthropicConfig { model: "claude-opus-5-5".into(), effort: effort.map(str::to_string), base_url, timeout: DEFAULT_TIMEOUT }
 }
 
 fn text_reply(text: &str) -> Value {
@@ -97,4 +99,44 @@ async fn http_error_aborts_without_secret() {
 fn credentials_debug_hides_secret() {
     assert!(!format!("{:?}", Credentials::ApiKey("sk-secret".into())).contains("sk-secret"));
     assert!(!format!("{:?}", Credentials::Bearer("tok-secret".into())).contains("tok-secret"));
+}
+
+#[tokio::test]
+async fn nudge_keeps_the_turn_conversation() {
+    let text = json!({"content": [{"type": "text", "text": "hmm"}], "stop_reason": "end_turn"});
+    let refusal = json!({"content": [], "stop_reason": "refusal"});
+    let (url, rec) = common::fake_server(vec![(200, text.clone()), (200, refusal), (200, text)]).await;
+    let t = table();
+    t.begin_turn();
+    let mut p = AnthropicPlayer::new(config(url, None), Credentials::ApiKey("k".into()));
+    p.play_turn(&t, "your turn").await.unwrap();
+    p.play_turn(&t, NUDGE).await.unwrap();
+    p.play_turn(&t, NUDGE).await.unwrap();
+    let rec = rec.lock().unwrap();
+    let msgs = rec[1].body["messages"].as_array().unwrap();
+    let roles: Vec<&str> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "user"], "{msgs:?}");
+    assert_eq!(msgs[0]["content"], "your turn");
+    // After a refusal the next nudge joins the last user message: roles keep alternating.
+    let msgs = rec[2].body["messages"].as_array().unwrap();
+    let roles: Vec<&str> = msgs.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "user"], "{msgs:?}");
+    assert!(msgs[2].to_string().matches("Your turn is not over").count() == 2, "{msgs:?}");
+}
+
+#[tokio::test]
+async fn hung_server_times_out() {
+    let url = common::hanging_server().await;
+    let t = table();
+    let mut cfg = config(url, None);
+    cfg.timeout = Duration::from_millis(300);
+    let err = tokio::time::timeout(
+        Duration::from_secs(10),
+        AnthropicPlayer::new(cfg, Credentials::ApiKey("k".into())).play_turn(&t, "go"),
+    )
+    .await
+    .expect("the player must give up by itself")
+    .unwrap_err();
+    let PlayerError::Backend(m) = err;
+    assert!(m.contains("timed out"), "{m}");
 }

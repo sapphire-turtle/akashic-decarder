@@ -77,3 +77,16 @@ pub async fn fake_server(replies: Vec<(u16, serde_json::Value)>) -> (String, Arc
     });
     (format!("http://{addr}"), recorded)
 }
+
+/// A server that accepts connections and never answers.
+pub async fn hanging_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((sock, _)) = listener.accept().await {
+            held.push(sock);
+        }
+    });
+    format!("http://{addr}")
+}
