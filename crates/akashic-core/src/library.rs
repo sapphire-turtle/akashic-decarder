@@ -22,7 +22,8 @@ pub struct CardLibrary {
 impl CardLibrary {
     /// Parses RON lists of `CardDef` and `MonsterDef`.
     pub fn from_ron(cards: &str, monsters: &str) -> Result<Self, LoadError> {
-        let cards: Vec<CardDef> = ron::from_str(cards).map_err(|e| LoadError::Parse(e.to_string()))?;
+        let cards: Vec<CardDef> =
+            ron::from_str(cards).map_err(|e| LoadError::Parse(e.to_string()))?;
         let monsters: Vec<MonsterDef> =
             ron::from_str(monsters).map_err(|e| LoadError::Parse(e.to_string()))?;
         let mut lib = CardLibrary::default();

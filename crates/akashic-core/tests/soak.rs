@@ -4,16 +4,31 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use akashic_core::{
-    Battle, BattleSetup, CardLibrary, Outcome, PLAYER_SIDE, Phase, PlayerSetup, Row, RulesConfig, UnitSource,
+    Battle, BattleSetup, CardLibrary, Outcome, PLAYER_SIDE, Phase, PlayerSetup, Row, RulesConfig,
+    UnitSource,
 };
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 const CARDS: &str = include_str!("../../../data/cards.ron");
 const MONSTERS: &str = include_str!("../../../data/monsters.ron");
-const DECK: [&str; 10] =
-    ["ember", "ember", "squire", "golem", "archer_scout", "longbow", "potion", "harden", "frost_wind", "focus"];
-const ENCOUNTERS: [&[&str]; 3] = [&["slime", "goblin"], &["goblin", "bandit_archer"], &["shell_beetle", "slime"]];
+const DECK: [&str; 10] = [
+    "ember",
+    "ember",
+    "squire",
+    "golem",
+    "archer_scout",
+    "longbow",
+    "potion",
+    "harden",
+    "frost_wind",
+    "focus",
+];
+const ENCOUNTERS: [&[&str]; 3] = [
+    &["slime", "goblin"],
+    &["goblin", "bandit_archer"],
+    &["shell_beetle", "slime"],
+];
 
 fn check_invariants(b: &Battle) {
     let c = b.config();
@@ -39,7 +54,11 @@ fn check_invariants(b: &Battle) {
     }
     let unique: HashSet<u32> = all.iter().copied().collect();
     assert_eq!(unique.len(), all.len(), "a card is in two places: {all:?}");
-    assert_eq!(all.len() + b.deck_len(), DECK.len(), "a card was lost or created");
+    assert_eq!(
+        all.len() + b.deck_len(),
+        DECK.len(),
+        "a card was lost or created"
+    );
 }
 
 #[test]
@@ -48,9 +67,17 @@ fn random_agents_never_break_invariants() {
     let (mut victories, mut defeats) = (0, 0);
     for seed in 0..200u64 {
         let setup = BattleSetup {
-            player: PlayerSetup { hp: 40, max_hp: 40, attack: 2, row: Row::Back },
+            player: PlayerSetup {
+                hp: 40,
+                max_hp: 40,
+                attack: 2,
+                row: Row::Back,
+            },
             deck: DECK.iter().map(|s| s.to_string()).collect(),
-            enemies: ENCOUNTERS[seed as usize % ENCOUNTERS.len()].iter().map(|s| s.to_string()).collect(),
+            enemies: ENCOUNTERS[seed as usize % ENCOUNTERS.len()]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
             config: RulesConfig::default(),
             seed,
             shuffle_deck: true,
@@ -64,7 +91,8 @@ fn random_agents_never_break_invariants() {
                 break;
             }
             let action = actions[rng.random_range(0..actions.len())].clone();
-            b.apply(action.clone()).unwrap_or_else(|e| panic!("seed {seed}: {action:?} rejected: {e}"));
+            b.apply(action.clone())
+                .unwrap_or_else(|e| panic!("seed {seed}: {action:?} rejected: {e}"));
             check_invariants(&b);
         }
         match b.phase() {
@@ -73,5 +101,8 @@ fn random_agents_never_break_invariants() {
             Phase::PlayerTurn => {}
         }
     }
-    assert!(victories > 0 && defeats > 0, "victories {victories}, defeats {defeats}");
+    assert!(
+        victories > 0 && defeats > 0,
+        "victories {victories}, defeats {defeats}"
+    );
 }

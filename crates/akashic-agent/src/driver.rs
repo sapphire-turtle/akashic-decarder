@@ -12,7 +12,9 @@ const MAX_NUDGES: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BattleResult {
-    Victory { player_hp: u32 },
+    Victory {
+        player_hp: u32,
+    },
     Defeat,
     /// The battle did not finish: backend error or call cap.
     Aborted(String),
@@ -34,7 +36,12 @@ pub struct BattleReport {
 }
 
 /// Play one battle to the end (or until it is aborted).
-pub async fn play_battle(battle: Battle, seed: u64, player: &mut dyn Player, limits: Limits) -> BattleReport {
+pub async fn play_battle(
+    battle: Battle,
+    seed: u64,
+    player: &mut dyn Player,
+    limits: Limits,
+) -> BattleReport {
     let table = Table::new(battle, seed, limits);
     let mut turns = 0;
     let mut nudges = 0;

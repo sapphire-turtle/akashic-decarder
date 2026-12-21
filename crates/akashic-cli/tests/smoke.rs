@@ -16,7 +16,10 @@ fn cli_plays_to_completion_with_first_actions() {
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{stdout}");
-    assert!(stdout.contains("Victory") || stdout.contains("Defeat"), "{stdout}");
+    assert!(
+        stdout.contains("Victory") || stdout.contains("Defeat"),
+        "{stdout}"
+    );
 }
 
 #[test]
@@ -28,7 +31,12 @@ fn cli_rejects_bad_input_and_quits() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(b"999\nhello\nattack U0>U99\nquit\n").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"999\nhello\nattack U0>U99\nquit\n")
+        .unwrap();
     let out = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success());
@@ -49,22 +57,40 @@ fn run(args: &[&str]) -> std::process::Output {
 fn random_player_batch_prints_summary() {
     let out = run(&["--player", "random", "--games", "5", "--seed", "3"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("games: 5"), "{stdout}");
-    assert_eq!(stdout.lines().filter(|l| l.starts_with("game ")).count(), 5, "{stdout}");
+    assert_eq!(
+        stdout.lines().filter(|l| l.starts_with("game ")).count(),
+        5,
+        "{stdout}"
+    );
 }
 
 #[test]
 fn log_file_has_one_json_line_per_call() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("log.jsonl");
-    let out = run(&["--player", "random", "--games", "2", "--log", log.to_str().unwrap()]);
+    let out = run(&[
+        "--player",
+        "random",
+        "--games",
+        "2",
+        "--log",
+        log.to_str().unwrap(),
+    ]);
     assert!(out.status.success());
     let text = std::fs::read_to_string(&log).unwrap();
     assert!(text.lines().count() > 2);
     for line in text.lines() {
         let v: serde_json::Value = serde_json::from_str(line).unwrap();
-        assert!(v.get("seed").is_some() && v.get("turn").is_some() && v.get("tool").is_some(), "{line}");
+        assert!(
+            v.get("seed").is_some() && v.get("turn").is_some() && v.get("tool").is_some(),
+            "{line}"
+        );
     }
 }
 
@@ -90,8 +116,19 @@ fn games_with_human_is_a_usage_error() {
 
 #[test]
 fn openai_unreachable_server_aborts_and_summarizes() {
-    let out = run(&["--player", "openai", "--base-url", "http://127.0.0.1:9", "--games", "2"]);
+    let out = run(&[
+        "--player",
+        "openai",
+        "--base-url",
+        "http://127.0.0.1:9",
+        "--games",
+        "2",
+    ]);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("aborted: 2"), "{stdout}");
 }

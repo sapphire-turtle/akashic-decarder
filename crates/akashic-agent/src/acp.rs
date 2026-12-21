@@ -4,12 +4,15 @@
 
 use std::str::FromStr;
 
-use agent_client_protocol::mcp_server::{McpOutcome, McpRequest, McpRequestContext, McpServer, McpService};
+use agent_client_protocol::mcp_server::{
+    McpOutcome, McpRequest, McpRequestContext, McpServer, McpService,
+};
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::util::MatchDispatch;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, ContentChunk, InitializeRequest, McpError, RequestPermissionOutcome, RequestPermissionRequest,
-    RequestPermissionResponse, SessionNotification, SessionUpdate,
+    CancelNotification, ContentBlock, ContentChunk, InitializeRequest, McpError,
+    RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse,
+    SessionNotification, SessionUpdate,
 };
 use agent_client_protocol::v1::{ActiveSession, SessionMessage};
 use agent_client_protocol::{AcpAgent, Agent, BoxFuture as AcpFuture, Client, ConnectTo, NullRun};
@@ -27,8 +30,16 @@ const MCP_VERSION: &str = "2026-07-28";
 struct TableService(Table);
 
 impl McpService<Agent> for TableService {
-    fn execute(&self, request: McpRequest, _: McpRequestContext<Agent>) -> AcpFuture<'static, Result<McpOutcome, agent_client_protocol::Error>> {
-        let outcome = mcp_outcome(&self.0, &request.method, request.params.map(Value::Object).unwrap_or(Value::Null));
+    fn execute(
+        &self,
+        request: McpRequest,
+        _: McpRequestContext<Agent>,
+    ) -> AcpFuture<'static, Result<McpOutcome, agent_client_protocol::Error>> {
+        let outcome = mcp_outcome(
+            &self.0,
+            &request.method,
+            request.params.map(Value::Object).unwrap_or(Value::Null),
+        );
         Box::pin(async move { Ok(outcome) })
     }
 }
@@ -65,8 +76,16 @@ fn mcp_outcome(table: &Table, method: &str, params: Value) -> McpOutcome {
 }
 
 enum Command {
-    NewSession { table: Table, reply: oneshot::Sender<Result<(), String>> },
-    Prompt { text: String, abort: watch::Receiver<bool>, timeout: std::time::Duration, reply: oneshot::Sender<Result<String, String>> },
+    NewSession {
+        table: Table,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    Prompt {
+        text: String,
+        abort: watch::Receiver<bool>,
+        timeout: std::time::Duration,
+        reply: oneshot::Sender<Result<String, String>>,
+    },
 }
 
 /// An ACP agent driven by the game. One session per battle.
@@ -95,19 +114,28 @@ impl AcpPlayer {
                 .name("akashic-decarder")
                 .connect_with(transport, async move |cx| {
                     // No client capabilities: no file system, no terminal.
-                    if let Err(e) = cx.send_request(InitializeRequest::new(ProtocolVersion::V1)).block_task().await {
+                    if let Err(e) = cx
+                        .send_request(InitializeRequest::new(ProtocolVersion::V1))
+                        .block_task()
+                        .await
+                    {
                         let _ = ready_tx.send(Err(e.to_string()));
                         return Ok(());
                     }
                     let _ = ready_tx.send(Ok(()));
-                    let mut session: Option<(ActiveSession<'static, Agent>, tempfile::TempDir)> = None;
+                    let mut session: Option<(ActiveSession<'static, Agent>, tempfile::TempDir)> =
+                        None;
                     while let Some(command) = rx.recv().await {
                         match command {
                             Command::NewSession { table, reply } => {
                                 session = None;
                                 let started = async {
                                     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
-                                    let server = McpServer::new_service("akashic", TableService(table), NullRun);
+                                    let server = McpServer::new_service(
+                                        "akashic",
+                                        TableService(table),
+                                        NullRun,
+                                    );
                                     let setup = cx
                                         .build_session(dir.path())
                                         .with_mcp_server(server)
@@ -123,7 +151,12 @@ impl AcpPlayer {
                                     session = Some(s);
                                 }));
                             }
-                            Command::Prompt { text, abort, timeout, reply } => {
+                            Command::Prompt {
+                                text,
+                                abort,
+                                timeout,
+                                reply,
+                            } => {
                                 let result = match session.as_mut() {
                                     Some((s, _)) => prompt(s, text, abort, timeout).await,
                                     None => Err("no session".to_string()),
@@ -147,9 +180,17 @@ impl AcpPlayer {
             }
         });
         match ready_rx.await {
-            Ok(Ok(())) => Ok(Self { commands, timeout: DEFAULT_TIMEOUT, last_message: String::new() }),
-            Ok(Err(e)) => Err(PlayerError::Backend(format!("agent initialize failed: {e}"))),
-            Err(_) => Err(PlayerError::Backend("agent disconnected during initialize".into())),
+            Ok(Ok(())) => Ok(Self {
+                commands,
+                timeout: DEFAULT_TIMEOUT,
+                last_message: String::new(),
+            }),
+            Ok(Err(e)) => Err(PlayerError::Backend(format!(
+                "agent initialize failed: {e}"
+            ))),
+            Err(_) => Err(PlayerError::Backend(
+                "agent disconnected during initialize".into(),
+            )),
         }
     }
 
@@ -162,7 +203,11 @@ impl AcpPlayer {
 
     async fn new_session(&mut self, table: &Table) -> Result<(), PlayerError> {
         let (reply, rx) = oneshot::channel();
-        self.send(Command::NewSession { table: table.clone(), reply }).await?;
+        self.send(Command::NewSession {
+            table: table.clone(),
+            reply,
+        })
+        .await?;
         rx.await
             .map_err(|_| disconnected())?
             .map_err(|e| PlayerError::Backend(format!("session/new failed: {e}")))
@@ -170,15 +215,26 @@ impl AcpPlayer {
 
     async fn prompt(&mut self, table: &Table, text: &str) -> Result<(), PlayerError> {
         let (reply, rx) = oneshot::channel();
-        let command = Command::Prompt { text: text.to_string(), abort: table.abort_signal(), timeout: self.timeout, reply };
+        let command = Command::Prompt {
+            text: text.to_string(),
+            abort: table.abort_signal(),
+            timeout: self.timeout,
+            reply,
+        };
         self.send(command).await?;
-        let message = rx.await.map_err(|_| disconnected())?.map_err(|e| PlayerError::Backend(format!("prompt failed: {e}")))?;
+        let message = rx
+            .await
+            .map_err(|_| disconnected())?
+            .map_err(|e| PlayerError::Backend(format!("prompt failed: {e}")))?;
         self.last_message = message;
         Ok(())
     }
 
     async fn send(&self, command: Command) -> Result<(), PlayerError> {
-        self.commands.send(command).await.map_err(|_| disconnected())
+        self.commands
+            .send(command)
+            .await
+            .map_err(|_| disconnected())
     }
 }
 
@@ -220,12 +276,16 @@ async fn prompt(
             SessionMessage::Message(dispatch) => {
                 MatchDispatch::new(dispatch.into_raw())
                     .if_request(async |_req: RequestPermissionRequest, responder| {
-                        responder.respond(RequestPermissionResponse::new(RequestPermissionOutcome::Cancelled))
+                        responder.respond(RequestPermissionResponse::new(
+                            RequestPermissionOutcome::Cancelled,
+                        ))
                     })
                     .await
                     .if_notification(async |notification: SessionNotification| {
-                        if let SessionUpdate::AgentMessageChunk(ContentChunk { content: ContentBlock::Text(t), .. }) =
-                            notification.update
+                        if let SessionUpdate::AgentMessageChunk(ContentChunk {
+                            content: ContentBlock::Text(t),
+                            ..
+                        }) = notification.update
                         {
                             output.push_str(&t.text);
                         }
@@ -251,7 +311,11 @@ impl Player for AcpPlayer {
         Box::pin(self.new_session(table))
     }
 
-    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>> {
         Box::pin(self.prompt(table, prompt))
     }
 }

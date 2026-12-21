@@ -22,7 +22,11 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { errors_per_turn: 3, calls_per_turn: 30, calls_per_battle: 300 }
+        Self {
+            errors_per_turn: 3,
+            calls_per_turn: 30,
+            calls_per_battle: 300,
+        }
     }
 }
 
@@ -132,7 +136,10 @@ pub struct Table {
 /// Parse `U3` (or `u3`, or `3`) into a unit id.
 pub fn parse_unit(s: &str) -> Option<UnitId> {
     let s = s.trim();
-    let digits = s.strip_prefix('U').or_else(|| s.strip_prefix('u')).unwrap_or(s);
+    let digits = s
+        .strip_prefix('U')
+        .or_else(|| s.strip_prefix('u'))
+        .unwrap_or(s);
     digits.parse().ok().map(UnitId)
 }
 
@@ -151,7 +158,9 @@ impl Table {
             abort_signal: watch::Sender::new(false),
             log: Vec::new(),
         };
-        Self { inner: Arc::new(Mutex::new(state)) }
+        Self {
+            inner: Arc::new(Mutex::new(state)),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -222,7 +231,11 @@ impl Table {
 impl State {
     fn board(&self) -> String {
         let actions = self.battle.legal_actions();
-        fence_game_data(&format!("{}\n{}", render_text(&self.battle), actions_text(&self.battle, &actions)))
+        fence_game_data(&format!(
+            "{}\n{}",
+            render_text(&self.battle),
+            actions_text(&self.battle, &actions)
+        ))
     }
 
     fn reset_turn_counters(&mut self) {
@@ -235,7 +248,10 @@ impl State {
     }
 
     fn record(&mut self, tool: &str, args: &Value, error: Option<String>, fallback: bool) {
-        let reason = args.get("reason").and_then(Value::as_str).map(str::to_string);
+        let reason = args
+            .get("reason")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         self.log.push(CallRecord {
             seed: self.seed,
             turn: self.battle.turn(),
@@ -255,7 +271,10 @@ impl State {
             return err(format!("the battle was aborted: {reason}"));
         }
         if self.stats.calls > self.limits.calls_per_battle {
-            let reason = format!("call cap of {} per battle reached", self.limits.calls_per_battle);
+            let reason = format!(
+                "call cap of {} per battle reached",
+                self.limits.calls_per_battle
+            );
             self.aborted = Some(reason.clone());
             self.abort_signal.send_replace(true);
             self.record(tool, args, Some(reason.clone()), false);
@@ -274,14 +293,20 @@ impl State {
             return err("Rejected: turn over. Wait for your next turn.".into());
         }
         let result = if self.turn_calls > self.limits.calls_per_turn {
-            Err(format!("call cap of {} per turn reached", self.limits.calls_per_turn))
+            Err(format!(
+                "call cap of {} per turn reached",
+                self.limits.calls_per_turn
+            ))
         } else {
             self.run(tool, args)
         };
         match result {
             Ok(text) => {
                 self.record(tool, args, None, false);
-                ToolResult { text, is_error: false }
+                ToolResult {
+                    text,
+                    is_error: false,
+                }
             }
             Err(reason) => {
                 self.stats.rejected += 1;
@@ -308,10 +333,12 @@ impl State {
                     .and_then(Value::as_u64)
                     .ok_or("'action' must be the number of a listed action")?;
                 let actions = self.battle.legal_actions();
-                let action = actions
-                    .get(index as usize)
-                    .cloned()
-                    .ok_or_else(|| format!("there is no action {index}; the list has {} actions", actions.len()))?;
+                let action = actions.get(index as usize).cloned().ok_or_else(|| {
+                    format!(
+                        "there is no action {index}; the list has {} actions",
+                        actions.len()
+                    )
+                })?;
                 self.apply(action)
             }
             "declare_attacks" => {
@@ -328,7 +355,10 @@ impl State {
                                 .and_then(parse_unit)
                                 .ok_or_else(|| format!("each attack needs '{key}' written like U1"))
                         };
-                        Ok(AttackDecl { attacker: unit("attacker")?, target: unit("target")? })
+                        Ok(AttackDecl {
+                            attacker: unit("attacker")?,
+                            target: unit("target")?,
+                        })
                     })
                     .collect::<Result<Vec<_>, String>>()?;
                 self.apply(Action::DeclareAttacks(decls))
@@ -362,7 +392,11 @@ impl State {
         let plan = actions
             .iter()
             .find(|a| matches!(a, Action::DeclareAttacks(d) if !d.is_empty()))
-            .or_else(|| actions.iter().find(|a| matches!(a, Action::DeclareAttacks(_))))
+            .or_else(|| {
+                actions
+                    .iter()
+                    .find(|a| matches!(a, Action::DeclareAttacks(_)))
+            })
             .cloned()
             .unwrap_or(Action::DeclareAttacks(Vec::new()));
         let args = json!({"action": describe_action(&self.battle, &plan)});
@@ -373,5 +407,8 @@ impl State {
 }
 
 fn err(text: String) -> ToolResult {
-    ToolResult { text, is_error: true }
+    ToolResult {
+        text,
+        is_error: true,
+    }
 }

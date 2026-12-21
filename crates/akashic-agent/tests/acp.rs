@@ -10,11 +10,17 @@ use futures::StreamExt;
 use serde_json::{Value, json};
 
 fn send(peer: &Channel, message: Value) {
-    peer.tx.unbounded_send(TransportFrame::Single(serde_json::from_value(message).unwrap())).unwrap();
+    peer.tx
+        .unbounded_send(TransportFrame::Single(
+            serde_json::from_value(message).unwrap(),
+        ))
+        .unwrap();
 }
 
 async fn receive(peer: &mut Channel) -> Value {
-    let TransportFrame::Single(message) = peer.rx.next().await.expect("frame") else { panic!("single frame") };
+    let TransportFrame::Single(message) = peer.rx.next().await.expect("frame") else {
+        panic!("single frame")
+    };
     serde_json::to_value(message).unwrap()
 }
 
@@ -32,26 +38,43 @@ fn mcp_meta() -> Value {
 /// Handshake: initialize and session/new. Returns the session/new params.
 async fn handshake(peer: &mut Channel) -> Value {
     let init = expect_request(peer, "initialize").await;
-    send(peer, json!({"jsonrpc": "2.0", "id": init["id"], "result": {"protocolVersion": 1,
-        "agentCapabilities": {"mcpCapabilities": {"acp": true}}}}));
+    send(
+        peer,
+        json!({"jsonrpc": "2.0", "id": init["id"], "result": {"protocolVersion": 1,
+        "agentCapabilities": {"mcpCapabilities": {"acp": true}}}}),
+    );
     let new = expect_request(peer, "session/new").await;
-    send(peer, json!({"jsonrpc": "2.0", "id": new["id"], "result": {"sessionId": "s1"}}));
+    send(
+        peer,
+        json!({"jsonrpc": "2.0", "id": new["id"], "result": {"sessionId": "s1"}}),
+    );
     new["params"].clone()
 }
 
 /// Call a tool on the client's MCP server over ACP; returns the MCP result.
-async fn call_tool(peer: &mut Channel, server_id: &Value, n: u32, name: &str, args: Value) -> Value {
+async fn call_tool(
+    peer: &mut Channel,
+    server_id: &Value,
+    n: u32,
+    name: &str,
+    args: Value,
+) -> Value {
     let id = format!("tool-{n}");
-    send(peer, json!({"jsonrpc": "2.0", "id": id, "method": "mcp/message", "params": {
+    send(
+        peer,
+        json!({"jsonrpc": "2.0", "id": id, "method": "mcp/message", "params": {
         "serverId": server_id, "requestId": id, "method": "tools/call",
-        "params": {"_meta": mcp_meta(), "name": name, "arguments": args}}}));
+        "params": {"_meta": mcp_meta(), "name": name, "arguments": args}}}),
+    );
     let response = receive(peer).await;
     assert_eq!(response["id"], id, "{response}");
     response["result"]["result"].clone()
 }
 
 async fn with_timeout<T>(f: impl std::future::Future<Output = T>) -> T {
-    tokio::time::timeout(Duration::from_secs(10), f).await.expect("timed out")
+    tokio::time::timeout(Duration::from_secs(10), f)
+        .await
+        .expect("timed out")
 }
 
 #[tokio::test]
@@ -65,11 +88,32 @@ async fn agent_tool_call_reaches_the_table() {
             assert_eq!(servers[0]["name"], "akashic");
             let server_id = servers[0]["serverId"].clone();
             let prompt = expect_request(&mut peer, "session/prompt").await;
-            assert!(prompt["params"]["prompt"][0]["text"].as_str().unwrap().contains("your turn"));
-            let result = call_tool(&mut peer, &server_id, 1, "take_action", json!({"action": 0, "reason": "acp"})).await;
+            assert!(
+                prompt["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("your turn")
+            );
+            let result = call_tool(
+                &mut peer,
+                &server_id,
+                1,
+                "take_action",
+                json!({"action": 0, "reason": "acp"}),
+            )
+            .await;
             assert_eq!(result["isError"], false, "{result}");
-            assert!(result["content"][0]["text"].as_str().unwrap().contains("Turn"), "{result}");
-            send(&peer, json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}));
+            assert!(
+                result["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Turn"),
+                "{result}"
+            );
+            send(
+                &peer,
+                json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}),
+            );
             peer
         });
         let mut player = AcpPlayer::connect(transport).await.unwrap();
@@ -237,7 +281,10 @@ async fn hung_prompt_times_out_and_cancels() {
             expect_cancel(&mut peer).await;
             peer
         });
-        let mut player = AcpPlayer::connect(transport).await.unwrap().with_timeout(Duration::from_millis(300));
+        let mut player = AcpPlayer::connect(transport)
+            .await
+            .unwrap()
+            .with_timeout(Duration::from_millis(300));
         let table = Table::new(common::battle(1), 1, Limits::default());
         player.begin_battle(&table).await.unwrap();
         let err = player.play_turn(&table, "go").await.unwrap_err();

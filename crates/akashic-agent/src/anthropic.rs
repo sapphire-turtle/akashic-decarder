@@ -64,7 +64,12 @@ pub struct AnthropicConfig {
 
 impl Default for AnthropicConfig {
     fn default() -> Self {
-        Self { model: DEFAULT_MODEL.into(), effort: None, base_url: "https://api.anthropic.com".into(), timeout: crate::player::DEFAULT_TIMEOUT }
+        Self {
+            model: DEFAULT_MODEL.into(),
+            effort: None,
+            base_url: "https://api.anthropic.com".into(),
+            timeout: crate::player::DEFAULT_TIMEOUT,
+        }
     }
 }
 
@@ -72,7 +77,9 @@ impl Default for AnthropicConfig {
 pub fn anthropic_request(cfg: &AnthropicConfig, messages: &[Value]) -> Value {
     let tools: Vec<Value> = tool_specs()
         .into_iter()
-        .map(|t| json!({"name": t.name, "description": t.description, "input_schema": t.parameters}))
+        .map(
+            |t| json!({"name": t.name, "description": t.description, "input_schema": t.parameters}),
+        )
         .collect();
     let mut body = json!({
         "model": cfg.model,
@@ -99,7 +106,12 @@ pub struct AnthropicPlayer {
 
 impl AnthropicPlayer {
     pub fn new(cfg: AnthropicConfig, creds: Credentials) -> Self {
-        Self { client: client(cfg.timeout), cfg, creds, conversation: None }
+        Self {
+            client: client(cfg.timeout),
+            cfg,
+            creds,
+            conversation: None,
+        }
     }
 
     async fn turn(&mut self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
@@ -127,7 +139,13 @@ impl AnthropicPlayer {
             let content = reply["content"].clone();
             let uses: Vec<Value> = content
                 .as_array()
-                .map(|blocks| blocks.iter().filter(|b| b["type"] == "tool_use").cloned().collect())
+                .map(|blocks| {
+                    blocks
+                        .iter()
+                        .filter(|b| b["type"] == "tool_use")
+                        .cloned()
+                        .collect()
+                })
                 .unwrap_or_default();
             // Pass the assistant content back unchanged (thinking blocks included).
             messages.push(json!({"role": "assistant", "content": content}));
@@ -169,7 +187,11 @@ impl Player for AnthropicPlayer {
         Box::pin(async { Ok(()) })
     }
 
-    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>> {
         Box::pin(self.turn(table, prompt))
     }
 }

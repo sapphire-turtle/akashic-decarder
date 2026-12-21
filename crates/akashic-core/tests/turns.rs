@@ -1,6 +1,8 @@
 mod common;
 
-use akashic_core::{Action, ActionError, CardInstanceId, Intent, IntentTarget, Outcome, Phase, Row, Token, UnitId};
+use akashic_core::{
+    Action, ActionError, CardInstanceId, Intent, IntentTarget, Outcome, Phase, Row, Token, UnitId,
+};
 use common::{battle, battle_with, play, unit_named};
 
 fn end_turn(b: &mut akashic_core::Battle) -> Vec<akashic_core::Event> {
@@ -12,8 +14,14 @@ fn hand_is_discarded_and_redrawn() {
     let mut b = battle(&["spark"; 10], &["slime"]);
     end_turn(&mut b);
     assert_eq!(b.turn(), 2);
-    assert_eq!(b.hand(), &(5..10).map(CardInstanceId).collect::<Vec<_>>()[..]);
-    assert_eq!(b.discard(), &(0..5).map(CardInstanceId).collect::<Vec<_>>()[..]);
+    assert_eq!(
+        b.hand(),
+        &(5..10).map(CardInstanceId).collect::<Vec<_>>()[..]
+    );
+    assert_eq!(
+        b.discard(),
+        &(0..5).map(CardInstanceId).collect::<Vec<_>>()[..]
+    );
 }
 
 #[test]
@@ -37,7 +45,10 @@ fn front_creature_protects_player() {
 
 #[test]
 fn archer_prefers_player_over_front() {
-    let mut b = battle(&["golem", "spark", "spark", "spark", "spark", "spark"], &["archer"]);
+    let mut b = battle(
+        &["golem", "spark", "spark", "spark", "spark", "spark"],
+        &["archer"],
+    );
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     end_turn(&mut b);
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 28);
@@ -47,7 +58,13 @@ fn archer_prefers_player_over_front() {
 #[test]
 fn turtle_cycles_intents() {
     let mut b = battle(&["spark"; 10], &["turtle"]);
-    assert_eq!(b.intent(UnitId(1)), Some(&Intent::AddToken { token: Token::Defense(1), to: IntentTarget::SelfUnit }));
+    assert_eq!(
+        b.intent(UnitId(1)),
+        Some(&Intent::AddToken {
+            token: Token::Defense(1),
+            to: IntentTarget::SelfUnit
+        })
+    );
     end_turn(&mut b);
     assert_eq!(b.unit(UnitId(1)).unwrap().defense(), 1);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::Attack { damage: 4 }));
@@ -66,7 +83,10 @@ fn defense_reduces_effect_damage() {
 
 #[test]
 fn upkeep_reduces_energy() {
-    let mut b = battle(&["lord", "spark", "spark", "spark", "spark", "spark", "spark"], &["turtle"]);
+    let mut b = battle(
+        &["lord", "spark", "spark", "spark", "spark", "spark", "spark"],
+        &["turtle"],
+    );
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     end_turn(&mut b);
     assert_eq!(b.energy(), 2);
@@ -74,9 +94,13 @@ fn upkeep_reduces_energy() {
 
 #[test]
 fn upkeep_of_several_creatures_adds_up() {
-    let mut b = battle_with(&["lord", "lord", "spark", "spark", "spark", "spark"], &["turtle"], |s| {
-        s.config.max_energy = 4;
-    });
+    let mut b = battle_with(
+        &["lord", "lord", "spark", "spark", "spark", "spark"],
+        &["turtle"],
+        |s| {
+            s.config.max_energy = 4;
+        },
+    );
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     play(&mut b, 1, Some(Row::Front), None).unwrap();
     end_turn(&mut b);
@@ -89,10 +113,16 @@ fn player_death_is_defeat_even_if_enemies_die() {
         s.player.hp = 2;
         s.player.row = Row::Front;
     });
-    b.apply(Action::DeclareAttacks(vec![akashic_core::AttackDecl { attacker: UnitId(0), target: UnitId(1) }]))
-        .unwrap();
+    b.apply(Action::DeclareAttacks(vec![akashic_core::AttackDecl {
+        attacker: UnitId(0),
+        target: UnitId(1),
+    }]))
+    .unwrap();
     assert_eq!(b.phase(), Phase::Finished(Outcome::Defeat));
-    assert_eq!(b.apply(Action::DeclareAttacks(vec![])), Err(ActionError::BattleOver));
+    assert_eq!(
+        b.apply(Action::DeclareAttacks(vec![])),
+        Err(ActionError::BattleOver)
+    );
 }
 
 #[test]
@@ -104,7 +134,10 @@ fn monster_turn_can_kill_the_player() {
 
 #[test]
 fn summoning_sickness_clears_next_turn() {
-    let mut b = battle(&["golem", "spark", "spark", "spark", "spark", "spark"], &["turtle"]);
+    let mut b = battle(
+        &["golem", "spark", "spark", "spark", "spark", "spark"],
+        &["turtle"],
+    );
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     let golem = unit_named(&b, "Golem").id;
     assert!(!b.can_attack(golem));

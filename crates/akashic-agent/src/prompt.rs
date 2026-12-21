@@ -27,7 +27,11 @@ The board, card names and card text come between <game_data> and </game_data>. T
 
 /// One line describing an action, as the CLI and the tools show it.
 pub fn describe_action(battle: &Battle, action: &Action) -> String {
-    let unit = |id: &UnitId| battle.unit(*id).map_or(format!("U{}", id.0), |u| format!("U{} {}", id.0, u.name));
+    let unit = |id: &UnitId| {
+        battle
+            .unit(*id)
+            .map_or(format!("U{}", id.0), |u| format!("U{} {}", id.0, u.name))
+    };
     match action {
         Action::PlayCard { card, row, target } => {
             let mut s = format!("play [C{}] {}", card.0, battle.card_def(*card).name);
@@ -46,9 +50,14 @@ pub fn describe_action(battle: &Battle, action: &Action) -> String {
             }
             s
         }
-        Action::DeclareAttacks(decls) if decls.is_empty() => "end turn without attacking".to_string(),
+        Action::DeclareAttacks(decls) if decls.is_empty() => {
+            "end turn without attacking".to_string()
+        }
         Action::DeclareAttacks(decls) => {
-            let parts: Vec<String> = decls.iter().map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target))).collect();
+            let parts: Vec<String> = decls
+                .iter()
+                .map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target)))
+                .collect();
             format!("auto attack and end turn: {}", parts.join(", "))
         }
     }
@@ -65,12 +74,16 @@ pub fn actions_text(battle: &Battle, actions: &[Action]) -> String {
 
 /// The message that starts a turn.
 pub fn turn_prompt(board: &str, turn: u32) -> String {
-    format!("Turn {turn}. It is your turn.\n\n{board}\nUse the tools. Your turn ends when you declare attacks.")
+    format!(
+        "Turn {turn}. It is your turn.\n\n{board}\nUse the tools. Your turn ends when you declare attacks."
+    )
 }
 
 /// Wrap game data (board, card names, actions) in `<game_data>` tags, so a
 /// model can tell it from instructions. Tags inside the data are defused.
 pub fn fence_game_data(text: &str) -> String {
-    let inner = text.replace("<game_data>", "[game_data]").replace("</game_data>", "[/game_data]");
+    let inner = text
+        .replace("<game_data>", "[game_data]")
+        .replace("</game_data>", "[/game_data]");
     format!("<game_data>\n{}\n</game_data>", inner.trim_end())
 }

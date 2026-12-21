@@ -23,7 +23,9 @@ fn auto_plan_does_not_suicide_creature_into_counter() {
 
 #[test]
 fn auto_plan_skips_attackers_when_every_target_is_doomed() {
-    let mut b = battle_with(&["golem", "golem"], &["goblin"], |s| s.config.max_energy = 10);
+    let mut b = battle_with(&["golem", "golem"], &["goblin"], |s| {
+        s.config.max_energy = 10
+    });
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     play(&mut b, 1, Some(Row::Front), None).unwrap();
     b.debug_clear_summoning_sickness();
@@ -35,8 +37,18 @@ fn telegraphed_attack_includes_attack_tokens() {
     let mut b = common::battle(&["spark"; 10], &["brute"]);
     let ev = b.apply(Action::DeclareAttacks(vec![])).unwrap();
     assert_eq!(b.intent_damage(UnitId(1)), Some(5));
-    assert!(render_text(&b).contains("intent: attack 5"), "{}", render_text(&b));
-    assert!(ev.iter().any(|e| matches!(e, Event::IntentTelegraphed { unit: UnitId(1), .. })));
+    assert!(
+        render_text(&b).contains("intent: attack 5"),
+        "{}",
+        render_text(&b)
+    );
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        Event::IntentTelegraphed {
+            unit: UnitId(1),
+            ..
+        }
+    )));
     b.apply(Action::DeclareAttacks(vec![])).unwrap();
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 25);
 }
@@ -51,7 +63,12 @@ fn render_hides_attack_of_monsters_without_counter() {
 
 #[test]
 fn render_lists_who_can_attack_whom() {
-    let b = battle_with(&["spark"; 5], &["goblin", "archer"], |s| s.player.row = Row::Front);
+    let b = battle_with(&["spark"; 5], &["goblin", "archer"], |s| {
+        s.player.row = Row::Front
+    });
     let t = render_text(&b);
-    assert!(t.contains("[U0] player HP 30/30 ATK 2 | can attack: U1"), "{t}");
+    assert!(
+        t.contains("[U0] player HP 30/30 ATK 2 | can attack: U1"),
+        "{t}"
+    );
 }

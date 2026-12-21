@@ -14,7 +14,13 @@ pub struct RulesConfig {
 
 impl Default for RulesConfig {
     fn default() -> Self {
-        Self { hand_size: 5, max_energy: 3, front_cap: 3, back_cap: 3, stock_slots: 3 }
+        Self {
+            hand_size: 5,
+            max_energy: 3,
+            front_cap: 3,
+            back_cap: 3,
+            stock_slots: 3,
+        }
     }
 }
 

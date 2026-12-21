@@ -38,11 +38,18 @@ pub struct OpenAiPlayer {
 
 impl OpenAiPlayer {
     pub fn new(cfg: OpenAiConfig) -> Self {
-        Self { client: client(cfg.timeout), cfg, conversation: None }
+        Self {
+            client: client(cfg.timeout),
+            cfg,
+            conversation: None,
+        }
     }
 
     async fn turn(&mut self, table: &Table, prompt: &str) -> Result<(), PlayerError> {
-        let url = format!("{}/chat/completions", self.cfg.base_url.trim_end_matches('/'));
+        let url = format!(
+            "{}/chat/completions",
+            self.cfg.base_url.trim_end_matches('/')
+        );
         let tools = openai_tools();
         let turn = table.turn();
         let messages = match &mut self.conversation {
@@ -62,9 +69,14 @@ impl OpenAiPlayer {
             let reply = post_json(request, &body).await?;
             let message = reply["choices"][0]["message"].clone();
             if !message.is_object() {
-                return Err(PlayerError::Backend("the response has no choices[0].message".into()));
+                return Err(PlayerError::Backend(
+                    "the response has no choices[0].message".into(),
+                ));
             }
-            let calls = message["tool_calls"].as_array().cloned().unwrap_or_default();
+            let calls = message["tool_calls"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
             messages.push(message);
             if calls.is_empty() {
                 return Ok(());
@@ -103,7 +115,11 @@ impl Player for OpenAiPlayer {
         Box::pin(async { Ok(()) })
     }
 
-    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>> {
         Box::pin(self.turn(table, prompt))
     }
 }

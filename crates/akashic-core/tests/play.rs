@@ -7,13 +7,19 @@ use common::{battle, battle_with, play, unit_named};
 
 #[test]
 fn summon_costs_energy_and_is_summoning_sick() {
-    let mut b = battle(&["golem", "squire", "squire", "squire", "squire"], &["slime"]);
+    let mut b = battle(
+        &["golem", "squire", "squire", "squire", "squire"],
+        &["slime"],
+    );
     let ev = play(&mut b, 0, Some(Row::Front), None).unwrap();
     assert_eq!(b.energy(), 1);
     let g = unit_named(&b, "Golem");
     assert!(g.summoning_sick && g.row == Row::Front && g.side == PLAYER_SIDE);
     assert_eq!((g.hp, g.attack()), (5, 3));
-    assert!(ev.contains(&Event::Summoned { unit: g.id, row: Row::Front }));
+    assert!(ev.contains(&Event::Summoned {
+        unit: g.id,
+        row: Row::Front
+    }));
     assert!(!b.hand().contains(&CardInstanceId(0)));
 }
 
@@ -32,7 +38,10 @@ fn summon_into_full_row_is_rejected() {
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     play(&mut b, 1, Some(Row::Front), None).unwrap();
     let energy = b.energy();
-    assert_eq!(play(&mut b, 2, Some(Row::Front), None), Err(ActionError::RowFull));
+    assert_eq!(
+        play(&mut b, 2, Some(Row::Front), None),
+        Err(ActionError::RowFull)
+    );
     assert_eq!(b.energy(), energy);
     assert!(b.hand().contains(&CardInstanceId(2)));
     assert!(play(&mut b, 2, Some(Row::Back), None).is_ok());
@@ -42,7 +51,10 @@ fn summon_into_full_row_is_rejected() {
 fn not_enough_energy_is_rejected() {
     let mut b = battle(&["golem", "golem"], &["slime"]);
     play(&mut b, 0, Some(Row::Front), None).unwrap();
-    assert_eq!(play(&mut b, 1, Some(Row::Front), None), Err(ActionError::NotEnoughEnergy));
+    assert_eq!(
+        play(&mut b, 1, Some(Row::Front), None),
+        Err(ActionError::NotEnoughEnergy)
+    );
     assert!(b.hand().contains(&CardInstanceId(1)));
 }
 
@@ -57,7 +69,10 @@ fn spark_kills_goblin_and_wins() {
     let mut b = battle(&["spark"; 5], &["goblin"]);
     let ev = play(&mut b, 0, None, Some(1)).unwrap();
     assert!(ev.contains(&Event::Died { unit: UnitId(1) }));
-    assert_eq!(b.phase(), Phase::Finished(Outcome::Victory { player_hp: 30 }));
+    assert_eq!(
+        b.phase(),
+        Phase::Finished(Outcome::Victory { player_hp: 30 })
+    );
     assert!(b.discard().contains(&CardInstanceId(0)));
     assert_eq!(play(&mut b, 1, None, Some(1)), Err(ActionError::BattleOver));
 }
@@ -73,7 +88,10 @@ fn spark_ignores_rows() {
 fn blizzard_hits_all_enemies() {
     let mut b = battle(&["blizzard"], &["goblin", "archer"]);
     play(&mut b, 0, None, None).unwrap();
-    assert_eq!((b.unit(UnitId(1)).unwrap().hp, b.unit(UnitId(2)).unwrap().hp), (1, 2));
+    assert_eq!(
+        (b.unit(UnitId(1)).unwrap().hp, b.unit(UnitId(2)).unwrap().hp),
+        (1, 2)
+    );
 }
 
 #[test]
@@ -84,18 +102,26 @@ fn bow_grants_ranged_and_attack() {
     assert_eq!(p.attack(), 3);
     assert!(p.has_keyword(Keyword::Ranged));
     assert_eq!(p.equipment, vec![CardInstanceId(0)]);
-    assert!(ev.contains(&Event::Equipped { card: CardInstanceId(0), unit: UnitId(0) }));
+    assert!(ev.contains(&Event::Equipped {
+        card: CardInstanceId(0),
+        unit: UnitId(0)
+    }));
 }
 
 #[test]
 fn equipment_cannot_target_enemies() {
     let mut b = battle(&["bow"], &["goblin"]);
-    assert_eq!(play(&mut b, 0, None, Some(1)), Err(ActionError::InvalidTarget));
+    assert_eq!(
+        play(&mut b, 0, None, Some(1)),
+        Err(ActionError::InvalidTarget)
+    );
 }
 
 #[test]
 fn defense_from_equipment_and_tokens() {
-    let mut b = battle_with(&["shield", "squire", "guard_up"], &["goblin"], |s| s.config.max_energy = 10);
+    let mut b = battle_with(&["shield", "squire", "guard_up"], &["goblin"], |s| {
+        s.config.max_energy = 10
+    });
     play(&mut b, 0, None, Some(0)).unwrap();
     assert_eq!(b.unit(b.player_id()).unwrap().defense(), 2);
     play(&mut b, 1, Some(Row::Front), None).unwrap();
@@ -110,8 +136,15 @@ fn consumable_goes_to_stock_then_heals_for_free() {
     let ev = play(&mut b, 0, None, None).unwrap();
     assert_eq!(b.stock(), &[CardInstanceId(0)]);
     assert_eq!(b.energy(), 2);
-    assert!(ev.contains(&Event::Stocked { card: CardInstanceId(0), slot: 0 }));
-    b.apply(Action::UseStocked { slot: 0, target: None }).unwrap();
+    assert!(ev.contains(&Event::Stocked {
+        card: CardInstanceId(0),
+        slot: 0
+    }));
+    b.apply(Action::UseStocked {
+        slot: 0,
+        target: None,
+    })
+    .unwrap();
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 25);
     assert_eq!(b.energy(), 2);
     assert!(b.stock().is_empty());
@@ -122,13 +155,19 @@ fn consumable_goes_to_stock_then_heals_for_free() {
 fn healing_is_capped_at_max_hp() {
     let mut b = battle_with(&["potion"], &["goblin"], |s| s.player.hp = 28);
     play(&mut b, 0, None, None).unwrap();
-    b.apply(Action::UseStocked { slot: 0, target: None }).unwrap();
+    b.apply(Action::UseStocked {
+        slot: 0,
+        target: None,
+    })
+    .unwrap();
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 30);
 }
 
 #[test]
 fn stock_full_is_rejected() {
-    let mut b = battle_with(&["potion", "potion"], &["goblin"], |s| s.config.stock_slots = 1);
+    let mut b = battle_with(&["potion", "potion"], &["goblin"], |s| {
+        s.config.stock_slots = 1
+    });
     play(&mut b, 0, None, None).unwrap();
     assert_eq!(play(&mut b, 1, None, None), Err(ActionError::StockFull));
     assert_eq!(b.energy(), 2);
@@ -137,12 +176,21 @@ fn stock_full_is_rejected() {
 #[test]
 fn empty_stock_slot_is_rejected() {
     let mut b = battle(&["spark"], &["goblin"]);
-    assert_eq!(b.apply(Action::UseStocked { slot: 0, target: None }), Err(ActionError::EmptyStockSlot));
+    assert_eq!(
+        b.apply(Action::UseStocked {
+            slot: 0,
+            target: None
+        }),
+        Err(ActionError::EmptyStockSlot)
+    );
 }
 
 #[test]
 fn meditate_gains_energy_and_draws() {
-    let mut b = battle(&["meditate", "spark", "spark", "spark", "spark", "spark"], &["goblin"]);
+    let mut b = battle(
+        &["meditate", "spark", "spark", "spark", "spark", "spark"],
+        &["goblin"],
+    );
     play(&mut b, 0, None, None).unwrap();
     assert_eq!(b.energy(), 4);
     assert_eq!(b.hand().len(), 5);
@@ -160,8 +208,20 @@ fn drain_damages_and_heals_player() {
 #[test]
 fn invalid_target_kind_is_rejected() {
     let mut b = battle(&["guard_up", "spark"], &["goblin"]);
-    assert_eq!(play(&mut b, 0, None, Some(1)), Err(ActionError::InvalidTarget));
-    assert_eq!(play(&mut b, 1, None, None), Err(ActionError::TargetRequired));
-    assert_eq!(play(&mut b, 1, None, Some(0)), Err(ActionError::InvalidTarget));
-    assert_eq!(play(&mut b, 1, None, Some(99)), Err(ActionError::InvalidTarget));
+    assert_eq!(
+        play(&mut b, 0, None, Some(1)),
+        Err(ActionError::InvalidTarget)
+    );
+    assert_eq!(
+        play(&mut b, 1, None, None),
+        Err(ActionError::TargetRequired)
+    );
+    assert_eq!(
+        play(&mut b, 1, None, Some(0)),
+        Err(ActionError::InvalidTarget)
+    );
+    assert_eq!(
+        play(&mut b, 1, None, Some(99)),
+        Err(ActionError::InvalidTarget)
+    );
 }

@@ -27,7 +27,11 @@ pub trait Player: Send {
     /// Called once before the first turn of a battle.
     fn begin_battle<'a>(&'a mut self, table: &'a Table) -> BoxFuture<'a, Result<(), PlayerError>>;
     /// Run the AI on `prompt` until it stops calling tools. Tool calls go to `table`.
-    fn play_turn<'a>(&'a mut self, table: &'a Table, prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>>;
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>>;
 }
 
 /// Takes random listed actions until its turn ends. A baseline and a test double.
@@ -37,7 +41,9 @@ pub struct RandomPlayer {
 
 impl RandomPlayer {
     pub fn new(seed: u64) -> Self {
-        Self { rng: ChaCha8Rng::seed_from_u64(seed ^ 0x5eed) }
+        Self {
+            rng: ChaCha8Rng::seed_from_u64(seed ^ 0x5eed),
+        }
     }
 }
 
@@ -46,7 +52,11 @@ impl Player for RandomPlayer {
         Box::pin(async { Ok(()) })
     }
 
-    fn play_turn<'a>(&'a mut self, table: &'a Table, _prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        _prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>> {
         Box::pin(async move {
             while !table.turn_over() && table.aborted().is_none() {
                 let n = table.action_count();
@@ -68,7 +78,9 @@ pub struct ScriptedPlayer {
 
 impl ScriptedPlayer {
     pub fn new(turns: Vec<Vec<(String, Value)>>) -> Self {
-        Self { turns: turns.into() }
+        Self {
+            turns: turns.into(),
+        }
     }
 }
 
@@ -77,9 +89,16 @@ impl Player for ScriptedPlayer {
         Box::pin(async { Ok(()) })
     }
 
-    fn play_turn<'a>(&'a mut self, table: &'a Table, _prompt: &'a str) -> BoxFuture<'a, Result<(), PlayerError>> {
+    fn play_turn<'a>(
+        &'a mut self,
+        table: &'a Table,
+        _prompt: &'a str,
+    ) -> BoxFuture<'a, Result<(), PlayerError>> {
         Box::pin(async move {
-            let calls = self.turns.pop_front().ok_or_else(|| PlayerError::Backend("script exhausted".into()))?;
+            let calls = self
+                .turns
+                .pop_front()
+                .ok_or_else(|| PlayerError::Backend("script exhausted".into()))?;
             for (tool, args) in calls {
                 table.call(&tool, &args);
             }

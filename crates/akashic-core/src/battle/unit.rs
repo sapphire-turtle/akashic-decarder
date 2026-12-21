@@ -31,7 +31,15 @@ pub struct Unit {
 }
 
 impl Unit {
-    pub(crate) fn new(id: UnitId, side: SideId, row: Row, name: String, hp: u32, attack: u32, source: UnitSource) -> Self {
+    pub(crate) fn new(
+        id: UnitId,
+        side: SideId,
+        row: Row,
+        name: String,
+        hp: u32,
+        attack: u32,
+        source: UnitSource,
+    ) -> Self {
         Unit {
             id,
             side,
@@ -54,13 +62,21 @@ impl Unit {
 
     /// Base attack plus equipment and Attack tokens, never below 0.
     pub fn attack(&self) -> u32 {
-        let tokens: i32 = self.tokens.iter().map(|t| if let Token::Attack(n) = t { *n } else { 0 }).sum();
+        let tokens: i32 = self
+            .tokens
+            .iter()
+            .map(|t| if let Token::Attack(n) = t { *n } else { 0 })
+            .sum();
         (self.base_attack as i64 + self.bonus_attack as i64 + tokens as i64).max(0) as u32
     }
 
     /// Damage reduction per damage instance, from equipment and Defense tokens.
     pub fn defense(&self) -> u32 {
-        let tokens: u32 = self.tokens.iter().map(|t| if let Token::Defense(n) = t { *n } else { 0 }).sum();
+        let tokens: u32 = self
+            .tokens
+            .iter()
+            .map(|t| if let Token::Defense(n) = t { *n } else { 0 })
+            .sum();
         self.bonus_defense + tokens
     }
 

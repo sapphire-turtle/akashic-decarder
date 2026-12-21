@@ -35,14 +35,24 @@ impl Summary {
     }
 
     pub fn render(&self) -> String {
-        let avg = |total: u64, n: u32| if n == 0 { "-".to_string() } else { format!("{:.1}", total as f64 / f64::from(n)) };
+        let avg = |total: u64, n: u32| {
+            if n == 0 {
+                "-".to_string()
+            } else {
+                format!("{:.1}", total as f64 / f64::from(n))
+            }
+        };
         let mut out = String::new();
         let _ = writeln!(out, "games: {}", self.games);
         let _ = writeln!(out, "victories: {}", self.victories);
         let _ = writeln!(out, "defeats: {}", self.defeats);
         let _ = writeln!(out, "aborted: {}", self.aborted);
         let _ = writeln!(out, "avg turns: {}", avg(self.turns, self.games));
-        let _ = writeln!(out, "avg HP left on victory: {}", avg(self.hp_on_victory, self.victories));
+        let _ = writeln!(
+            out,
+            "avg HP left on victory: {}",
+            avg(self.hp_on_victory, self.victories)
+        );
         let _ = writeln!(out, "rejected calls: {}", self.rejected);
         let _ = writeln!(out, "nudges: {}", self.nudges);
         let _ = writeln!(out, "fallbacks: {}", self.fallbacks);

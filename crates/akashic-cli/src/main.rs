@@ -12,8 +12,9 @@ use std::io::{self, BufRead, BufWriter, Write};
 use std::path::PathBuf;
 
 use akashic_agent::{
-    AcpPlayer, AnthropicConfig, AnthropicPlayer, BattleResult, Credentials, Limits, OpenAiConfig, OpenAiPlayer, Player,
-    RandomPlayer, Summary, describe_action, parse_unit, play_battle, sample_battle,
+    AcpPlayer, AnthropicConfig, AnthropicPlayer, BattleResult, Credentials, Limits, OpenAiConfig,
+    OpenAiPlayer, Player, RandomPlayer, Summary, describe_action, parse_unit, play_battle,
+    sample_battle,
 };
 use akashic_core::{Action, AttackDecl, Phase, render_text};
 
@@ -83,7 +84,9 @@ fn parse_args() -> Result<Args, String> {
                 }
             }
             "--games" => {
-                let n: u32 = value.parse().map_err(|_| format!("bad game count: {value}"))?;
+                let n: u32 = value
+                    .parse()
+                    .map_err(|_| format!("bad game count: {value}"))?;
                 if n == 0 {
                     return Err("--games must be at least 1".into());
                 }
@@ -102,8 +105,12 @@ fn parse_args() -> Result<Args, String> {
         Kind::Human if args.games.is_some() || args.log.is_some() => {
             return Err("--games and --log need an AI --player".into());
         }
-        Kind::OpenAi if args.base_url.is_none() => return Err("--player openai needs --base-url".into()),
-        Kind::Acp if args.acp_command.is_none() => return Err("--player acp needs --acp-command".into()),
+        Kind::OpenAi if args.base_url.is_none() => {
+            return Err("--player openai needs --base-url".into());
+        }
+        Kind::Acp if args.acp_command.is_none() => {
+            return Err("--player acp needs --acp-command".into());
+        }
         _ => {}
     }
     Ok(args)
@@ -113,7 +120,9 @@ fn parse_attack(rest: &str) -> Result<Action, String> {
     let decls = rest
         .split_whitespace()
         .map(|pair| {
-            let (a, t) = pair.split_once('>').ok_or_else(|| format!("expected U<a>>U<t>, got {pair}"))?;
+            let (a, t) = pair
+                .split_once('>')
+                .ok_or_else(|| format!("expected U<a>>U<t>, got {pair}"))?;
             match (parse_unit(a), parse_unit(t)) {
                 (Some(attacker), Some(target)) => Ok(AttackDecl { attacker, target }),
                 _ => Err(format!("bad unit in {pair}")),
@@ -146,7 +155,10 @@ async fn make_player(args: &Args) -> Result<Box<dyn Player>, String> {
         Kind::Random => Box::new(RandomPlayer::new(args.seed)),
         Kind::OpenAi => {
             let api_key = match &args.api_key_env {
-                Some(name) => Some(std::env::var(name).map_err(|_| format!("environment variable {name} is not set"))?),
+                Some(name) => Some(
+                    std::env::var(name)
+                        .map_err(|_| format!("environment variable {name} is not set"))?,
+                ),
                 None => None,
             };
             Box::new(OpenAiPlayer::new(OpenAiConfig {
@@ -162,7 +174,10 @@ async fn make_player(args: &Args) -> Result<Box<dyn Player>, String> {
                 .map_err(|e| e.to_string())?,
         ),
         Kind::Anthropic => {
-            let mut cfg = AnthropicConfig { effort: args.effort.clone(), ..AnthropicConfig::default() };
+            let mut cfg = AnthropicConfig {
+                effort: args.effort.clone(),
+                ..AnthropicConfig::default()
+            };
             if let Some(model) = &args.model {
                 cfg.model = model.clone();
             }
@@ -175,7 +190,9 @@ async fn ai(args: &Args) -> Result<(), String> {
     // Fail early on bad data, before starting an agent or spending tokens.
     sample_battle(&args.data, args.seed)?;
     let mut log = match &args.log {
-        Some(path) => Some(BufWriter::new(File::create(path).map_err(|e| format!("{}: {e}", path.display()))?)),
+        Some(path) => Some(BufWriter::new(
+            File::create(path).map_err(|e| format!("{}: {e}", path.display()))?,
+        )),
         None => None,
     };
     let mut player = make_player(args).await?;
@@ -192,10 +209,14 @@ async fn ai(args: &Args) -> Result<(), String> {
         };
         println!("game {i} seed {seed}: {result} in {} turns", report.turns);
         if let Some(w) = log.as_mut() {
-            let mut write = |line: String| writeln!(w, "{line}").map_err(|e| format!("writing the log: {e}"));
+            let mut write =
+                |line: String| writeln!(w, "{line}").map_err(|e| format!("writing the log: {e}"));
             if args.log_prompts {
                 for (turn, prompt) in &report.prompts {
-                    write(serde_json::json!({"seed": seed, "turn": turn, "prompt": prompt}).to_string())?;
+                    write(
+                        serde_json::json!({"seed": seed, "turn": turn, "prompt": prompt})
+                            .to_string(),
+                    )?;
                 }
             }
             for record in &report.log {
@@ -243,7 +264,10 @@ fn human(args: &Args) {
         let line = line.trim();
         let action = if line == "quit" {
             return;
-        } else if let Some(rest) = line.strip_prefix("attack").filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)) {
+        } else if let Some(rest) = line
+            .strip_prefix("attack")
+            .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+        {
             parse_attack(rest)
         } else {
             line.parse::<usize>()
