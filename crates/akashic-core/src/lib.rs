@@ -8,6 +8,7 @@ mod data;
 mod ids;
 mod event;
 mod library;
+mod script;
 mod text;
 
 pub use config::RulesConfig;
