@@ -4,7 +4,7 @@
 use std::fmt::Write;
 
 use crate::{
-    Battle, CardDef, CardKind, ENEMY_SIDE, Effect, Intent, IntentTarget, KeywordRef, PLAYER_SIDE, Phase, Row,
+    Battle, CardDef, CardKind, ENEMY_SIDE, Intent, IntentTarget, KeywordRef, PLAYER_SIDE, Phase, Row,
     SideId, TargetKind, Token, Unit, UnitSource,
 };
 
@@ -135,31 +135,20 @@ fn card_summary(battle: &Battle, def: &CardDef) -> String {
             }
             format!("equipment (ally) {}{}", parts.join(" "), keywords_summary(battle, keywords))
         }
-        CardKind::Consumable { target, effects } => effects_summary("consumable", *target, effects),
-        CardKind::Alteration { target, effects } => effects_summary("alteration", *target, effects),
-        CardKind::Phenomenon { target, effects } => effects_summary("phenomenon", *target, effects),
-        CardKind::Skill { target, effects } => effects_summary("skill", *target, effects),
+        CardKind::Consumable => one_shot_summary(battle, "consumable", def),
+        CardKind::Alteration => one_shot_summary(battle, "alteration", def),
+        CardKind::Phenomenon => one_shot_summary(battle, "phenomenon", def),
+        CardKind::Skill => one_shot_summary(battle, "skill", def),
     }
 }
 
-fn effects_summary(kind: &str, target: TargetKind, effects: &[Effect]) -> String {
-    let target = match target {
+fn one_shot_summary(battle: &Battle, kind: &str, def: &CardDef) -> String {
+    let target = match battle.library.card_target(&def.id) {
         TargetKind::None => "you",
         TargetKind::AllyUnit => "ally unit",
         TargetKind::EnemyUnit => "enemy unit",
         TargetKind::AnyUnit => "any unit",
         TargetKind::AllEnemies => "all enemies",
     };
-    let effects: Vec<String> = effects
-        .iter()
-        .map(|e| match e {
-            Effect::Damage(n) => format!("damage {n}"),
-            Effect::Heal(n) => format!("heal {n}"),
-            Effect::HealPlayer(n) => format!("heal you {n}"),
-            Effect::AddToken(t) => token_summary(t),
-            Effect::Draw(n) => format!("draw {n}"),
-            Effect::GainEnergy(n) => format!("gain {n} energy"),
-        })
-        .collect();
-    format!("{kind}, target {target}: {}", effects.join(", "))
+    format!("{kind}, target {target}")
 }

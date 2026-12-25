@@ -9,7 +9,7 @@ fn card(extra: &str) -> String {
     format!(r#"[(id: "a", name: "A", cost: 0, kind: Creature(attack: 1, hp: 1){extra})]"#)
 }
 
-const SPELL: &str = r#"[(id: "a", name: "A", cost: 0, kind: Skill(target: None, effects: []))]"#;
+const SPELL: &str = r#"[(id: "a", name: "A", cost: 0, kind: Skill)]"#;
 
 fn load(cards: &str, scripts: &[(&str, &str)]) -> Result<CardLibrary, LoadError> {
     CardLibrary::load(&sources(cards, MONSTER, "", scripts))

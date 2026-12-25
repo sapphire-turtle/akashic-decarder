@@ -75,7 +75,7 @@ impl super::Battle {
             }
         }
         for (slot, &card) in self.stock.iter().enumerate() {
-            let (kind, _) = self.card_def(card).kind.effects().expect("consumable");
+            let kind = self.library.card_target(&self.card_def(card).id);
             let needs_target = self.card_needs_target(card);
             for &target in &targets {
                 if needs_target == target.is_some() && self.validate_target(kind, target, card).is_ok() {
@@ -94,12 +94,13 @@ impl super::Battle {
     /// Whether playing this card takes a unit target.
     fn card_needs_target(&self, card: CardInstanceId) -> bool {
         use crate::{CardKind, TargetKind};
-        match &self.card_def(card).kind {
+        let def = self.card_def(card);
+        match &def.kind {
             CardKind::Creature { .. } => false,
             CardKind::Equipment { .. } => true,
-            kind => matches!(
-                kind.effects().map(|(t, _)| t),
-                Some(TargetKind::AllyUnit | TargetKind::EnemyUnit | TargetKind::AnyUnit)
+            _ => matches!(
+                self.library.card_target(&def.id),
+                TargetKind::AllyUnit | TargetKind::EnemyUnit | TargetKind::AnyUnit
             ),
         }
     }

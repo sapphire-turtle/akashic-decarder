@@ -36,27 +36,18 @@ pub enum CardKind {
         #[serde(default)]
         defense: u32,
     },
-    Consumable { target: TargetKind, effects: Vec<Effect> },
-    Alteration { target: TargetKind, effects: Vec<Effect> },
-    Phenomenon { target: TargetKind, effects: Vec<Effect> },
-    Skill { target: TargetKind, effects: Vec<Effect> },
+    /// One-shots: what they do is the card script's `on_play`, and whom they target is its
+    /// `target` (default `none`).
+    Consumable,
+    Alteration,
+    Phenomenon,
+    Skill,
 }
 
 impl CardKind {
     /// Creatures, equipment and consumables stay in play; the rest are one-shots.
     pub fn is_permanent(&self) -> bool {
-        matches!(self, CardKind::Creature { .. } | CardKind::Equipment { .. } | CardKind::Consumable { .. })
-    }
-
-    /// Target kind and effects of a card that has effects (not creatures or equipment).
-    pub fn effects(&self) -> Option<(TargetKind, &[Effect])> {
-        match self {
-            CardKind::Consumable { target, effects }
-            | CardKind::Alteration { target, effects }
-            | CardKind::Phenomenon { target, effects }
-            | CardKind::Skill { target, effects } => Some((*target, effects)),
-            _ => None,
-        }
+        matches!(self, CardKind::Creature { .. } | CardKind::Equipment { .. } | CardKind::Consumable)
     }
 }
 
@@ -92,6 +83,8 @@ pub struct KeywordDef {
     pub text: String,
 }
 
+/// Whom a card or ability targets. Scripts name these `none`, `ally_unit`, `enemy_unit`,
+/// `any_unit` and `all_enemies`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TargetKind {
     None,
@@ -101,15 +94,6 @@ pub enum TargetKind {
     AllEnemies,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Effect {
-    Damage(u32),
-    Heal(u32),
-    HealPlayer(u32),
-    AddToken(Token),
-    Draw(u32),
-    GainEnergy(u32),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Token {

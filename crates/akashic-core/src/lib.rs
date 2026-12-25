@@ -13,7 +13,7 @@ mod text;
 
 pub use config::RulesConfig;
 pub use data::{
-    AbilityText, AttackTargetRule, CardDef, CardKind, CardText, Effect, Intent, IntentTarget, KeywordDef,
+    AbilityText, AttackTargetRule, CardDef, CardKind, CardText, Intent, IntentTarget, KeywordDef,
     KeywordRef, MonsterDef, TargetKind, Token,
 };
 pub use ids::{CardInstanceId, ENEMY_SIDE, PLAYER_SIDE, Row, SideId, UnitId};

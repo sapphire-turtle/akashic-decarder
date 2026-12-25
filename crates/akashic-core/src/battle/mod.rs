@@ -89,6 +89,8 @@ pub struct Battle {
     pub(crate) phase: Phase,
     /// How many hook calls are running inside each other.
     pub(crate) hook_depth: u32,
+    /// Integers scripts keep with `ctx:set`, by (unit, script key, key).
+    pub(crate) memory: BTreeMap<(UnitId, String, String), i64>,
 }
 
 impl Battle {
@@ -124,6 +126,7 @@ impl Battle {
             turn: 1,
             phase: Phase::PlayerTurn,
             hook_depth: 0,
+            memory: BTreeMap::new(),
             library,
         };
         for id in &setup.enemies {

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::{CardInstanceId, Row, SideId, Token, UnitId};
 
 /// Where a unit came from.
@@ -34,8 +32,6 @@ pub struct Unit {
     /// The printed attack: the player's setup attack, a creature's or a monster's.
     pub(crate) base_attack: u32,
     pub(crate) bonus_hp: i32,
-    /// Integers scripts keep with `ctx:set`, by key.
-    pub(crate) memory: BTreeMap<String, i64>,
     /// Index into the monster's intent list; `None` for non-monsters.
     pub(crate) intent_index: Option<usize>,
 }
@@ -56,7 +52,6 @@ impl Unit {
             base_max_hp: hp,
             base_attack: attack,
             bonus_hp: 0,
-            memory: BTreeMap::new(),
             intent_index: None,
         }
     }

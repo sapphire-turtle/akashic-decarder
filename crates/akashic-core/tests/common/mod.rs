@@ -7,18 +7,18 @@ use std::sync::Arc;
 use akashic_core::{CardLibrary, LibrarySources};
 
 pub const CARDS: &str = r#"[
-    (id: "spark", name: "Spark", cost: 1, kind: Phenomenon(target: EnemyUnit, effects: [Damage(3)])),
-    (id: "blizzard", name: "Blizzard", cost: 2, kind: Phenomenon(target: AllEnemies, effects: [Damage(2)])),
+    (id: "spark", name: "Spark", cost: 1, kind: Phenomenon),
+    (id: "blizzard", name: "Blizzard", cost: 2, kind: Phenomenon),
     (id: "squire", name: "Squire", cost: 1, kind: Creature(attack: 1, hp: 2)),
     (id: "golem", name: "Golem", cost: 2, kind: Creature(attack: 3, hp: 5)),
     (id: "thorn", name: "Thorn", cost: 1, kind: Creature(attack: 2, hp: 3), keywords: [("counter", None)]),
     (id: "lord", name: "Lord", cost: 2, kind: Creature(attack: 6, hp: 8), keywords: [("upkeep", Some(1))]),
     (id: "bow", name: "Bow", cost: 1, kind: Equipment(attack: 1), keywords: [("ranged", None)]),
     (id: "shield", name: "Shield", cost: 1, kind: Equipment(defense: 2)),
-    (id: "potion", name: "Potion", cost: 1, kind: Consumable(target: None, effects: [HealPlayer(5)])),
-    (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Defense(2))])),
-    (id: "meditate", name: "Meditate", cost: 0, kind: Skill(target: None, effects: [GainEnergy(1), Draw(1)])),
-    (id: "drain", name: "Drain", cost: 1, kind: Skill(target: EnemyUnit, effects: [Damage(2), HealPlayer(2)])),
+    (id: "potion", name: "Potion", cost: 1, kind: Consumable),
+    (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration),
+    (id: "meditate", name: "Meditate", cost: 0, kind: Skill),
+    (id: "drain", name: "Drain", cost: 1, kind: Skill),
 ]"#;
 
 pub const MONSTERS: &str = r#"[
@@ -32,6 +32,24 @@ pub const MONSTERS: &str = r#"[
     (id: "brute", name: "brute", hp: 20, row: Front, target_rule: First,
         intents: [AddToken(token: Attack(2), to: SelfUnit), Attack(damage: 3)]),
 ]"#;
+
+/// Scripts of the one-shot cards in `CARDS`, added by `sources` for each card it defines.
+pub const CARD_SCRIPTS: [(&str, &str); 6] = [
+    ("spark", r#"return { target = "enemy_unit", on_play = function(ctx, self, target) ctx:damage(target, 3) end }"#),
+    (
+        "blizzard",
+        r#"return { target = "all_enemies",
+            on_play = function(ctx, self, target) for _, u in ipairs(ctx:enemies(self)) do ctx:damage(u, 2) end end }"#,
+    ),
+    ("potion", "return { on_play = function(ctx, self, target) ctx:heal(ctx:player(), 5) end }"),
+    ("guard_up", r#"return { target = "ally_unit", on_play = function(ctx, self, target) ctx:add_token(target, "defense", 2) end }"#),
+    ("meditate", "return { on_play = function(ctx, self, target) ctx:gain_energy(1) ctx:draw(1) end }"),
+    (
+        "drain",
+        r#"return { target = "enemy_unit",
+            on_play = function(ctx, self, target) ctx:damage(target, 2) ctx:heal(ctx:player(), 2) end }"#,
+    ),
+];
 
 pub fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
@@ -74,6 +92,11 @@ pub fn sources(cards: &str, monsters: &str, extra_keywords: &str, scripts: &[(&s
     let end = shipped.rfind(']').expect("keywords.ron is a list");
     let keywords = format!("{}{}\n]", &shipped[..end], extra_keywords);
     let mut all = data_scripts(&["keywords"]);
+    for (id, src) in CARD_SCRIPTS {
+        if cards.contains(&format!("(id: \"{id}\", name: \"")) {
+            all.insert(format!("cards/{id}"), src.to_string());
+        }
+    }
     for (key, src) in scripts {
         all.insert(key.to_string(), src.to_string());
     }

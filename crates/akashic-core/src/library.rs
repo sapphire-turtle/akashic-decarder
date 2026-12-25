@@ -6,7 +6,19 @@ use std::sync::{Arc, Mutex};
 use mlua::{Table, Value};
 
 use crate::script::ScriptEngine;
-use crate::{CardDef, CardKind, CardText, KeywordDef, KeywordRef, MonsterDef};
+use crate::{CardDef, CardKind, CardText, KeywordDef, KeywordRef, MonsterDef, TargetKind};
+
+/// A target string from a script.
+pub(crate) fn parse_target(s: &str) -> Option<TargetKind> {
+    Some(match s {
+        "none" => TargetKind::None,
+        "ally_unit" => TargetKind::AllyUnit,
+        "enemy_unit" => TargetKind::EnemyUnit,
+        "any_unit" => TargetKind::AnyUnit,
+        "all_enemies" => TargetKind::AllEnemies,
+        _ => return None,
+    })
+}
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum LoadError {
@@ -213,6 +225,14 @@ impl CardLibrary {
         self.keywords.get(id)
     }
 
+    /// Whom a one-shot card targets: its script's `target`, `None` without one.
+    pub fn card_target(&self, card_id: &str) -> TargetKind {
+        self.script(&format!("cards/{card_id}"))
+            .and_then(|t| t.get::<Option<String>>("target").ok().flatten())
+            .and_then(|s| parse_target(&s))
+            .unwrap_or(TargetKind::None)
+    }
+
     /// The raw Lua source of a script, comments included.
     pub fn script_source(&self, key: &str) -> Option<&str> {
         self.scripts.sources.get(key).map(String::as_str)
@@ -223,7 +243,6 @@ impl CardLibrary {
         self.scripts.diagnostics.lock().expect("diagnostics lock").clone()
     }
 
-    #[allow(dead_code)] // Battle hooks report through this from a later commit on.
     pub(crate) fn report(&self, message: String) {
         let mut d = self.scripts.diagnostics.lock().expect("diagnostics lock");
         if d.len() < 100 && !d.contains(&message) {
@@ -231,12 +250,10 @@ impl CardLibrary {
         }
     }
 
-    #[allow(dead_code)] // Battle hooks read scripts from a later commit on.
     pub(crate) fn script(&self, key: &str) -> Option<&Table> {
         self.scripts.tables.get(key)
     }
 
-    #[allow(dead_code)] // Battle hooks call scripts from a later commit on.
     pub(crate) fn engine(&self) -> &ScriptEngine {
         &self.scripts.engine
     }

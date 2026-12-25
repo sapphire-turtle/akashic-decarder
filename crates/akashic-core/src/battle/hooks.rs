@@ -80,6 +80,25 @@ enum QueryValue {
     Bool(bool),
 }
 
+/// `self`, the keyword parameter for keyword hooks, the arguments, then `last` if any.
+fn hook_args(
+    lua: &mlua::Lua,
+    owner: &HookOwner,
+    unit: UnitId,
+    args: &[Arg],
+    last: Option<Value>,
+) -> mlua::Result<MultiValue> {
+    let mut all = vec![Value::Integer(unit.0 as i64)];
+    if let HookOwner::Keyword { param, .. } = owner {
+        all.push(param.map_or(Value::Nil, Value::Integer));
+    }
+    for a in args {
+        all.push(a.to_value(lua)?);
+    }
+    all.extend(last);
+    Ok(MultiValue::from_vec(all))
+}
+
 fn keyword_steps(steps: &mut Vec<Step>, keywords: &[KeywordRef]) {
     for KeywordRef(id, param) in keywords {
         steps.push(Step::Hook(HookOwner::Keyword { id: id.clone(), param: *param }));
@@ -174,21 +193,11 @@ impl Battle {
             let Some(table) = self.library.script(&key) else { continue };
             let Ok(Value::Function(f)) = table.get::<Value>(query) else { continue };
             let engine = self.library.engine();
-            let built = (|| -> mlua::Result<MultiValue> {
-                let lua = engine.lua();
-                let mut all = vec![Value::Integer(unit.0 as i64)];
-                if let HookOwner::Keyword { param, .. } = &owner {
-                    all.push(param.map_or(Value::Nil, Value::Integer));
-                }
-                for a in args {
-                    all.push(a.to_value(lua)?);
-                }
-                all.push(match value {
-                    QueryValue::Int(n) => Value::Integer(n),
-                    QueryValue::Bool(b) => Value::Boolean(b),
-                });
-                Ok(MultiValue::from_vec(all))
-            })();
+            let last = match value {
+                QueryValue::Int(n) => Value::Integer(n),
+                QueryValue::Bool(b) => Value::Boolean(b),
+            };
+            let built = hook_args(engine.lua(), &owner, unit, args, Some(last));
             let result = match built {
                 Ok(all) => engine.call_with::<_, _, Value>(&f, Ctx::read(self, owner.clone(), unit, Mode::Query), all),
                 Err(e) => Err(CallError::Script(e.to_string())),
@@ -217,54 +226,91 @@ impl Battle {
     pub(crate) fn dispatch_hits(&mut self, unit: UnitId, hook: &str, args: &[Arg], mode: Mode) -> (Vec<Event>, Vec<Hit>) {
         let mut events = Vec::new();
         let mut hits = Vec::new();
-        let library = self.library.clone();
         for step in self.steps(unit) {
             let Step::Hook(owner) = step else { continue };
-            let key = owner.script_key();
-            let Some(table) = library.script(&key) else { continue };
-            let Ok(Value::Function(f)) = table.get::<Value>(hook) else { continue };
-            let name = format!("{key}.{hook}");
-            if self.hook_depth >= TRIGGER_DEPTH_LIMIT {
-                events.push(Event::TriggerSkipped { hook: name });
-                continue;
-            }
-            let engine = library.engine();
-            let built = (|| -> mlua::Result<MultiValue> {
-                let lua = engine.lua();
-                let mut all = vec![Value::Integer(unit.0 as i64)];
-                if let HookOwner::Keyword { param, .. } = &owner {
-                    all.push(param.map_or(Value::Nil, Value::Integer));
-                }
-                for a in args {
-                    all.push(a.to_value(lua)?);
-                }
-                Ok(MultiValue::from_vec(all))
-            })();
-            let snapshot = self.clone();
-            self.hook_depth += 1;
-            let mut out = Output::default();
-            let result = match built {
-                Ok(all) => {
-                    let ctx = Ctx::write(self, &mut out, owner.clone(), unit, mode);
-                    engine.call_with::<_, _, ()>(&f, ctx, all)
-                }
-                Err(e) => Err(CallError::Script(e.to_string())),
-            };
-            self.hook_depth -= 1;
-            match result {
-                Ok(()) => {
-                    events.append(&mut out.events);
-                    hits.append(&mut out.hits);
-                }
-                // Until faults end the battle, a memory fault rolls back like a script error.
-                Err(CallError::Script(message) | CallError::Fault(message)) => {
-                    *self = snapshot;
-                    library.report(format!("{name}: {message}"));
-                    events.push(Event::ScriptError { hook: name, message });
-                }
-            }
+            let (mut e, mut h) = self.call_hook(&owner, unit, hook, args, mode);
+            events.append(&mut e);
+            hits.append(&mut h);
         }
         (events, hits)
+    }
+
+    /// Runs one owner's `hook`, if its script defines it, as `(ctx, self, [n,] ...args)`.
+    /// Skipped past the trigger depth limit; rolled back on a script error.
+    pub(crate) fn call_hook(
+        &mut self,
+        owner: &HookOwner,
+        unit: UnitId,
+        hook: &str,
+        args: &[Arg],
+        mode: Mode,
+    ) -> (Vec<Event>, Vec<Hit>) {
+        let library = self.library.clone();
+        let key = owner.script_key();
+        let Some(table) = library.script(&key) else { return (Vec::new(), Vec::new()) };
+        let Ok(Value::Function(f)) = table.get::<Value>(hook) else { return (Vec::new(), Vec::new()) };
+        let name = format!("{key}.{hook}");
+        if self.hook_depth >= TRIGGER_DEPTH_LIMIT {
+            return (vec![Event::TriggerSkipped { hook: name }], Vec::new());
+        }
+        let engine = library.engine();
+        let snapshot = self.clone();
+        self.hook_depth += 1;
+        let mut out = Output::default();
+        let result = match hook_args(engine.lua(), owner, unit, args, None) {
+            Ok(all) => {
+                let ctx = Ctx::write(self, &mut out, owner.clone(), unit, mode);
+                engine.call_with::<_, _, ()>(&f, ctx, all)
+            }
+            Err(e) => Err(CallError::Script(e.to_string())),
+        };
+        self.hook_depth -= 1;
+        match result {
+            Ok(()) => (out.events, out.hits),
+            // Until faults end the battle, a memory fault rolls back like a script error.
+            Err(CallError::Script(message) | CallError::Fault(message)) => {
+                *self = snapshot;
+                library.report(format!("{name}: {message}"));
+                (vec![Event::ScriptError { hook: name, message }], Vec::new())
+            }
+        }
+    }
+
+    /// Asks a read-only question of one owner's function `name` (a `filter`, say) and returns
+    /// its boolean answer. An error or a non-boolean answer is `None`, with a diagnostic.
+    pub(crate) fn ask(&self, owner: &HookOwner, f: &mlua::Function, name: &str, unit: UnitId, args: &[Arg]) -> Option<bool> {
+        let engine = self.library.engine();
+        let result = match hook_args(engine.lua(), owner, unit, args, None) {
+            Ok(all) => engine.call_with::<_, _, Value>(f, Ctx::read(self, owner.clone(), unit, Mode::Query), all),
+            Err(e) => Err(CallError::Script(e.to_string())),
+        };
+        let report = |msg: String| self.library.report(format!("{}.{name}: {msg}", owner.script_key()));
+        match result {
+            Ok(Value::Boolean(b)) => Some(b),
+            Ok(other) => {
+                report(format!("returned a {}, expected a boolean", other.type_name()));
+                None
+            }
+            Err(CallError::Script(m) | CallError::Fault(m)) => {
+                report(m);
+                None
+            }
+        }
+    }
+
+    /// Damage from a script effect: `damage_dealt` of the source, then `damage_taken` of the
+    /// target, capped by its HP. Runs `on_damaged` when any was dealt.
+    pub(crate) fn script_damage(&mut self, source: UnitId, target: UnitId, amount: i64) -> Vec<Event> {
+        let dealt = self.damage_dealt(source, Some(target), amount);
+        let taken = self.damage_taken(target, source, dealt);
+        let Some(unit) = self.unit_mut(target) else { return Vec::new() };
+        let n = (taken.clamp(0, u32::MAX as i64) as u32).min(unit.hp);
+        unit.hp -= n;
+        let mut events = vec![Event::Damaged { unit: target, amount: n }];
+        if n > 0 {
+            events.extend(self.dispatch(target, "on_damaged", &[Arg::unit(source), Arg::Int(n as i64)], Mode::Act));
+        }
+        events
     }
 
     fn fold_int(&self, unit: UnitId, query: &str, args: &[Arg], base: i64) -> i64 {

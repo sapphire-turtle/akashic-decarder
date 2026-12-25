@@ -1,14 +1,13 @@
 //! `ctx`, the only way scripts reach the battle (spec 5.9). What a call may do depends on its
-//! mode: queries and choices only read; attack resolution may add hits; actions may change
-//! the battle.
+//! mode: queries only read; choosing reads and draws random numbers; attack resolution may
+//! add hits; effects may change the battle.
 
-use mlua::{UserData, UserDataMethods};
+use mlua::{UserData, UserDataMethods, Value};
+use rand::RngExt;
 
-use mlua::Value;
-
-use super::Battle;
 use super::hooks::{Hit, HookOwner};
-use crate::{Event, Row, UnitId};
+use super::{Battle, Temporary};
+use crate::{Event, Row, Token, UnitId};
 
 /// Largest amount a script may pass to the engine.
 pub(crate) const MAX_AMOUNT: i64 = 1_000_000;
@@ -32,11 +31,11 @@ pub(crate) fn amount(v: &Value, lo: i64, hi: i64) -> mlua::Result<i64> {
 
 /// What a script call is allowed to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Choose, Attack and Act are used from later commits on.
+#[allow(dead_code)] // Choose is used from a later commit on.
 pub(crate) enum Mode {
-    /// A rule query: reads only.
+    /// A rule query or a filter: reads only.
     Query,
-    /// Choosing targets or intents: reads and randomness.
+    /// Choosing an intent: reads, randomness and memory.
     Choose,
     /// Inside attack resolution: reads, randomness, memory, and `add_hit`.
     Attack,
@@ -52,12 +51,10 @@ enum Access<'a> {
 /// The `ctx` userdata of one hook call.
 pub(crate) struct Ctx<'a> {
     access: Access<'a>,
-    #[allow(dead_code)] // Read by acting methods from a later commit on.
-    pub(crate) owner: HookOwner,
-    #[allow(dead_code)] // Read by acting methods from a later commit on.
-    pub(crate) self_unit: UnitId,
-    #[allow(dead_code)] // Read by acting methods from a later commit on.
-    pub(crate) mode: Mode,
+    owner: HookOwner,
+    /// The unit the hook runs for: the source of what it does.
+    self_unit: UnitId,
+    mode: Mode,
 }
 
 impl<'a> Ctx<'a> {
@@ -82,15 +79,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The battle and the output, for a method that changes them.
-    #[allow(dead_code)] // Acting methods use it from the next commit on.
-    fn write_access(&mut self) -> mlua::Result<(&mut Battle, &mut Output)> {
-        match &mut self.access {
-            Access::Write(b, out) => Ok((b, out)),
-            Access::Read(_) => Err(mlua::Error::runtime("this call may not change the battle")),
-        }
-    }
-
     /// A unit id from a script; a unit that is not on the field is a script error.
     fn unit(&self, id: i64) -> mlua::Result<UnitId> {
         u32::try_from(id)
@@ -106,10 +94,40 @@ impl<'a> Ctx<'a> {
         let side = b.unit(id).expect("checked").side;
         Ok(b.units.iter().filter(|u| u.hp > 0 && (u.side == side) == same).map(|u| u.id.0 as i64).collect())
     }
+
+    fn forbidden(&self, name: &str) -> mlua::Error {
+        mlua::Error::runtime(match self.mode {
+            Mode::Query => format!("ctx:{name} is not allowed in a rule query"),
+            Mode::Choose => format!("ctx:{name} is not allowed while choosing"),
+            Mode::Attack => "only add_hit is allowed during attack resolution".to_string(),
+            Mode::Act => format!("ctx:{name} is not allowed here"),
+        })
+    }
+
+    /// The battle and the output, for a method allowed in `modes`.
+    fn writable(&mut self, name: &str, modes: &[Mode]) -> mlua::Result<(&mut Battle, &mut Output)> {
+        if !modes.contains(&self.mode) {
+            return Err(self.forbidden(name));
+        }
+        match &mut self.access {
+            Access::Write(b, out) => Ok((b, out)),
+            Access::Read(_) => Err(mlua::Error::runtime(format!("ctx:{name} may not change the battle here"))),
+        }
+    }
+
+    /// The battle and the output, for an effect (`Mode::Act` only).
+    fn act(&mut self, name: &str) -> mlua::Result<(&mut Battle, &mut Output)> {
+        self.writable(name, &[Mode::Act])
+    }
+
+    fn memory_key(&self, unit: UnitId, key: String) -> (UnitId, String, String) {
+        (unit, self.owner.script_key(), key)
+    }
 }
 
 impl UserData for Ctx<'_> {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
+        // Reading, in every mode.
         m.add_method("player", |_, this, ()| Ok(this.battle().player_id().0 as i64));
         m.add_method("allies", |_, this, unit: i64| this.side_units(unit, true));
         m.add_method("enemies", |_, this, unit: i64| this.side_units(unit, false));
@@ -148,21 +166,80 @@ impl UserData for Ctx<'_> {
         m.add_method("energy", |_, this, ()| Ok(this.battle().energy as i64));
         m.add_method("hand_size", |_, this, ()| Ok(this.battle().hand.len() as i64));
         m.add_method("turn", |_, this, ()| Ok(this.battle().turn as i64));
+        m.add_method("get", |_, this, (unit, key): (i64, String)| {
+            let id = this.unit(unit)?;
+            let key = this.memory_key(id, key);
+            Ok(this.battle().memory.get(&key).copied().unwrap_or(0))
+        });
+
+        // Randomness and memory: when choosing, attacking or acting.
+        const NOT_QUERY: [Mode; 3] = [Mode::Choose, Mode::Attack, Mode::Act];
+        m.add_method_mut("random", |_, this, n: Value| {
+            let (b, _) = this.writable("random", &NOT_QUERY)?;
+            let n = amount(&n, 1, MAX_AMOUNT)?;
+            Ok(b.rng.random_range(1..=n))
+        });
+        m.add_method_mut("set", |_, this, (unit, key, value): (i64, String, Value)| {
+            let id = this.unit(unit)?;
+            let value = amount(&value, i64::MIN, i64::MAX)?;
+            let key = this.memory_key(id, key);
+            let (b, _) = this.writable("set", &NOT_QUERY)?;
+            b.memory.insert(key, value);
+            Ok(())
+        });
+
+        // Attack resolution only.
         m.add_method_mut("add_hit", |_, this, (from, to, n): (i64, i64, Value)| {
             if this.mode != Mode::Attack {
                 return Err(mlua::Error::runtime("add_hit is only allowed during attack resolution"));
             }
             let (from, to) = (this.unit(from)?, this.unit(to)?);
             let amount = amount(&n, 0, MAX_AMOUNT)?;
-            let Access::Write(_, out) = &mut this.access else {
-                return Err(mlua::Error::runtime("add_hit needs attack resolution"));
-            };
+            let (_, out) = this.writable("add_hit", &[Mode::Attack])?;
             out.hits.push(Hit { from, to, amount });
             Ok(())
         });
-        m.add_method("get", |_, this, (unit, key): (i64, String)| {
-            let id = this.unit(unit)?;
-            Ok(this.battle().unit(id).expect("checked").memory.get(&key).copied().unwrap_or(0))
+
+        // Effects.
+        m.add_method_mut("damage", |_, this, (unit, n): (i64, Value)| {
+            let target = this.unit(unit)?;
+            let n = amount(&n, 0, MAX_AMOUNT)?;
+            let source = this.self_unit;
+            let (b, out) = this.act("damage")?;
+            out.events.extend(b.script_damage(source, target, n));
+            Ok(())
+        });
+        m.add_method_mut("heal", |_, this, (unit, n): (i64, Value)| {
+            let target = this.unit(unit)?;
+            let n = amount(&n, 0, MAX_AMOUNT)?;
+            let (b, out) = this.act("heal")?;
+            out.events.extend(b.heal(target, n as u32));
+            Ok(())
+        });
+        m.add_method_mut("add_token", |_, this, (unit, kind, n): (i64, String, Value)| {
+            let target = this.unit(unit)?;
+            let token = match kind.as_str() {
+                "attack" => Token::Attack(amount(&n, -MAX_AMOUNT, MAX_AMOUNT)? as i32),
+                "defense" => Token::Defense(amount(&n, 0, MAX_AMOUNT)? as u32),
+                other => return Err(mlua::Error::runtime(format!("unknown token \"{other}\"; use \"attack\" or \"defense\""))),
+            };
+            let (b, out) = this.act("add_token")?;
+            b.unit_mut(target).expect("checked").temporaries.push(Temporary::Token(token));
+            out.events.push(Event::TokenAdded { unit: target, token });
+            Ok(())
+        });
+        m.add_method_mut("draw", |_, this, n: Value| {
+            let n = amount(&n, 0, MAX_AMOUNT)?;
+            let (b, out) = this.act("draw")?;
+            out.events.extend(b.draw(n as usize));
+            Ok(())
+        });
+        m.add_method_mut("gain_energy", |_, this, n: Value| {
+            let n = amount(&n, 0, MAX_AMOUNT)? as u32;
+            let (b, out) = this.act("gain_energy")?;
+            b.energy = b.energy.saturating_add(n);
+            out.events.push(Event::EnergyGained(n));
+            Ok(())
         });
     }
 }

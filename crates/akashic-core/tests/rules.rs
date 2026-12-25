@@ -102,9 +102,10 @@ fn stat_layers_keep_equipment_and_tokens() {
     let cards = r#"
         (id: "brute", name: "Brute", cost: 0, kind: Creature(attack: 1, hp: 3)),
         (id: "club", name: "Club", cost: 0, kind: Equipment(attack: 1)),
-        (id: "rage", name: "Rage", cost: 0, kind: Alteration(target: AllyUnit, effects: [AddToken(Attack(2))])),"#;
+        (id: "rage", name: "Rage", cost: 0, kind: Alteration),"#;
     let script = "return { attack = function(ctx, self, value) return 5 end }";
-    let lib = library(cards, "", "", &[("cards/brute", script)]);
+    let rage = r#"return { target = "ally_unit", on_play = function(ctx, self, target) ctx:add_token(target, "attack", 2) end }"#;
+    let lib = library(cards, "", "", &[("cards/brute", script), ("cards/rage", rage)]);
     let mut b = battle(&lib, &["brute", "club", "rage"], &["goblin"]);
     let u = creature_with(&mut b, 0, Row::Front, Some(1));
     common::play(&mut b, 2, None, Some(u.0)).unwrap();
