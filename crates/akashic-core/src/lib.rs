@@ -8,6 +8,7 @@ mod data;
 mod ids;
 mod event;
 mod library;
+#[allow(dead_code)] // The card library uses the script engine from a later commit on.
 mod script;
 mod text;
 
