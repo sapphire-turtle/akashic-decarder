@@ -21,6 +21,7 @@ pub enum Event {
     HandDiscarded(Vec<CardInstanceId>),
     UpkeepPaid(u32),
     BattleEnded(Outcome),
+    Activated { unit: UnitId, ability: String },
     StatusAdded { unit: UnitId, keyword: String },
     StatusRemoved { unit: UnitId, keyword: String },
     /// A script failed; what it did was rolled back. `hook` is `"<script>.<hook>"`.

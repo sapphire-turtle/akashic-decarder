@@ -248,11 +248,25 @@ impl Battle {
         args: &[Arg],
         mode: Mode,
     ) -> (Vec<Event>, Vec<Hit>) {
-        let library = self.library.clone();
         let key = owner.script_key();
-        let Some(table) = library.script(&key) else { return (Vec::new(), Vec::new()) };
+        let Some(table) = self.library.script(&key) else { return (Vec::new(), Vec::new()) };
         let Ok(Value::Function(f)) = table.get::<Value>(hook) else { return (Vec::new(), Vec::new()) };
-        let name = format!("{key}.{hook}");
+        self.call_function(owner, unit, &f, &format!("{key}.{hook}"), args, mode)
+    }
+
+    /// Runs one script function as `(ctx, self, [n,] ...args)`; `name` labels it in errors.
+    /// Skipped past the trigger depth limit; rolled back on a script error.
+    pub(crate) fn call_function(
+        &mut self,
+        owner: &HookOwner,
+        unit: UnitId,
+        f: &mlua::Function,
+        name: &str,
+        args: &[Arg],
+        mode: Mode,
+    ) -> (Vec<Event>, Vec<Hit>) {
+        let library = self.library.clone();
+        let name = name.to_string();
         if self.hook_depth >= TRIGGER_DEPTH_LIMIT {
             return (vec![Event::TriggerSkipped { hook: name }], Vec::new());
         }
@@ -263,7 +277,7 @@ impl Battle {
         let result = match hook_args(engine.lua(), owner, unit, args, None) {
             Ok(all) => {
                 let ctx = Ctx::write(self, &mut out, owner.clone(), unit, mode);
-                engine.call_with::<_, _, ()>(&f, ctx, all)
+                engine.call_with::<_, _, ()>(f, ctx, all)
             }
             Err(e) => Err(CallError::Script(e.to_string())),
         };
@@ -364,6 +378,10 @@ impl Battle {
             QueryValue::Bool(b) => b,
             QueryValue::Int(_) => base,
         }
+    }
+
+    pub(crate) fn fold_can_activate(&self, unit: UnitId, ability: &str, base: bool) -> bool {
+        self.fold_bool(unit, "can_activate", &[Arg::Str(ability.to_string())], base)
     }
 
     /// Alive, not summoning-sick, not tapped, and whatever its layers say (base: front row).

@@ -25,6 +25,10 @@ impl Battle {
                 self.validate_target(kind, target, card)?;
                 Ok(self.use_stocked(slot, target))
             }
+            Action::Activate { unit, source, ability, target } => {
+                self.validate_activation(unit, source, &ability, target)?;
+                Ok(self.activate(unit, source, &ability, target))
+            }
             Action::DeclareAttacks(decls) => {
                 self.validate_attacks(&decls)?;
                 Ok(self.declare_attacks(decls))
@@ -72,15 +76,31 @@ impl Battle {
         target: Option<UnitId>,
         card: CardInstanceId,
     ) -> Result<(), ActionError> {
-        let wanted: fn(SideId) -> bool = match kind {
-            TargetKind::None | TargetKind::AllEnemies => return Ok(()),
-            TargetKind::AllyUnit => |s| s == PLAYER_SIDE,
-            TargetKind::EnemyUnit => |s| s != PLAYER_SIDE,
-            TargetKind::AnyUnit => |_| true,
+        match self.target_on_side(kind, target, PLAYER_SIDE)? {
+            Some(t) if !self.card_may_target(card, t) => Err(ActionError::InvalidTarget),
+            _ => Ok(()),
+        }
+    }
+
+    /// Checks `target` against a target kind, relative to `side`. Rows are ignored. Returns the
+    /// target if the kind takes one.
+    pub(crate) fn target_on_side(
+        &self,
+        kind: TargetKind,
+        target: Option<UnitId>,
+        side: SideId,
+    ) -> Result<Option<UnitId>, ActionError> {
+        let wanted = |s: SideId| match kind {
+            TargetKind::AllyUnit => s == side,
+            TargetKind::EnemyUnit => s != side,
+            _ => true,
         };
+        if matches!(kind, TargetKind::None | TargetKind::AllEnemies) {
+            return Ok(None);
+        }
         let target = target.ok_or(ActionError::TargetRequired)?;
         match self.unit(target) {
-            Some(u) if wanted(u.side) && self.card_may_target(card, target) => Ok(()),
+            Some(u) if wanted(u.side) => Ok(Some(target)),
             _ => Err(ActionError::InvalidTarget),
         }
     }

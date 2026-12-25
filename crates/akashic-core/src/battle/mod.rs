@@ -1,5 +1,6 @@
 //! The battle state machine.
 
+mod ability;
 mod action;
 mod combat;
 mod ctx;
@@ -16,6 +17,7 @@ use rand::SeedableRng;
 use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 
+pub use ability::AbilityInfo;
 pub use action::{Action, ActionError, AttackDecl};
 pub use unit::{Status, Temporary, Unit, UnitSource};
 

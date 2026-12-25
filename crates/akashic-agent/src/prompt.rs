@@ -46,6 +46,18 @@ pub fn describe_action(battle: &Battle, action: &Action) -> String {
             }
             s
         }
+        Action::Activate { unit: u, source, ability, target } => {
+            let name = battle
+                .abilities(*u)
+                .into_iter()
+                .find(|a| a.source == *source && a.id == *ability)
+                .map_or(ability.clone(), |a| a.name);
+            let mut s = format!("activate {}: {name}", unit(u));
+            if let Some(t) = target {
+                s += &format!(" on {}", unit(t));
+            }
+            s
+        }
         Action::DeclareAttacks(decls) if decls.is_empty() => "end turn without attacking".to_string(),
         Action::DeclareAttacks(decls) => {
             let parts: Vec<String> = decls.iter().map(|d| format!("{} > {}", unit(&d.attacker), unit(&d.target))).collect();

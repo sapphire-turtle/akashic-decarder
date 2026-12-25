@@ -79,6 +79,7 @@ fn project(event: &Event) -> Option<String> {
         }
         Event::UpkeepPaid(n) => format!("upkeep {n}"),
         Event::BattleEnded(outcome) => format!("ended {outcome:?}"),
+        Event::Activated { unit, ability } => format!("activated U{} {ability}", unit.0),
         Event::StatusAdded { unit, keyword } => format!("status U{} +{keyword}", unit.0),
         Event::StatusRemoved { unit, keyword } => format!("status U{} -{keyword}", unit.0),
         Event::ScriptError { hook, message } => format!("SCRIPT ERROR {hook}: {message}"),
@@ -97,6 +98,10 @@ fn action_text(action: &Action) -> String {
             format!("play C{} {row} {}", card.0, unit_text(*target))
         }
         Action::UseStocked { slot, target } => format!("use S{slot} {}", unit_text(*target)),
+        Action::Activate { unit, source, ability, target } => {
+            let source = source.map_or("-".to_string(), |c| format!("C{}", c.0));
+            format!("activate U{} {source} {ability} {}", unit.0, unit_text(*target))
+        }
         Action::DeclareAttacks(decls) if decls.is_empty() => "attacks none".to_string(),
         Action::DeclareAttacks(decls) => format!(
             "attacks {}",

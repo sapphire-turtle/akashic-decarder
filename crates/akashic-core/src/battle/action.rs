@@ -7,6 +7,9 @@ pub enum Action {
     PlayCard { card: CardInstanceId, row: Option<Row>, target: Option<UnitId> },
     /// Use a stocked consumable; costs no energy.
     UseStocked { slot: usize, target: Option<UnitId> },
+    /// Use an activated ability of a ready player-side unit. `source` is the equipment card the
+    /// ability comes from, or `None` for the unit's own. Taps the unit.
+    Activate { unit: UnitId, source: Option<CardInstanceId>, ability: String, target: Option<UnitId> },
     /// Declare all attacks at once. Resolves them and ends the turn.
     DeclareAttacks(Vec<AttackDecl>),
 }
@@ -43,6 +46,10 @@ pub enum ActionError {
     DuplicateAttacker(UnitId),
     #[error("unit {attacker:?} cannot reach {target:?}")]
     UnreachableTarget { attacker: UnitId, target: UnitId },
+    #[error("that unit has no such ability")]
+    UnknownAbility,
+    #[error("that ability cannot be used now")]
+    CannotActivate,
 }
 
 impl super::Battle {
@@ -83,6 +90,7 @@ impl super::Battle {
                 }
             }
         }
+        actions.extend(self.legal_activations());
         let plan = self.auto_attack_plan();
         if !plan.is_empty() {
             actions.push(Action::DeclareAttacks(plan));

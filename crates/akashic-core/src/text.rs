@@ -63,6 +63,9 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
             if u.summoning_sick {
                 let _ = write!(out, " (summoning sick)");
             }
+            if u.tapped {
+                let _ = write!(out, " (tapped)");
+            }
             if let Some(intent) = battle.intent(u.id) {
                 let summary = match battle.intent_damage(u.id) {
                     Some(damage) => format!("attack {damage}"),

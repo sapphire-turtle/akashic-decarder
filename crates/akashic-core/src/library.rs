@@ -67,10 +67,20 @@ pub(crate) const EVENTS: [&str; 8] =
     ["on_play", "on_enter", "on_leave", "on_turn_start", "on_turn_end", "on_attacked", "on_damaged", "on_death"];
 pub(crate) const TARGETS: [&str; 5] = ["none", "ally_unit", "enemy_unit", "any_unit", "all_enemies"];
 
+/// An ability as its script declares it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ParsedAbility {
+    pub(crate) id: String,
+    pub(crate) target: TargetKind,
+    pub(crate) energy: u32,
+}
+
 /// Loaded scripts and the diagnostics their runtime errors leave.
 struct Scripts {
     engine: ScriptEngine,
     tables: HashMap<String, Table>,
+    /// Abilities by script key, ids ascending.
+    abilities: HashMap<String, Vec<ParsedAbility>>,
     sources: BTreeMap<String, String>,
     diagnostics: Mutex<Vec<String>>,
 }
@@ -165,6 +175,7 @@ impl CardLibrary {
 
         let engine = ScriptEngine::new();
         let mut tables = HashMap::new();
+        let mut all_abilities = HashMap::new();
         for (key, src) in &sources.scripts {
             let (owner, text) = match key.split_once('/') {
                 Some(("cards", id)) => match cards.get(id) {
@@ -183,9 +194,11 @@ impl CardLibrary {
             let table = engine.load(key, src).map_err(script_err)?;
             let abilities = validate(&engine, owner, &table).map_err(script_err)?;
             if let Some(text) = text {
-                check_ability_text(key, &abilities, text)?;
+                let ids: Vec<String> = abilities.iter().map(|a| a.id.clone()).collect();
+                check_ability_text(key, &ids, text)?;
             }
             tables.insert(key.clone(), table);
+            all_abilities.insert(key.clone(), abilities);
         }
         // Owners without a script may not name abilities in their text.
         for (prefix, texts) in [
@@ -209,7 +222,7 @@ impl CardLibrary {
                 return Err(LoadError::EmptyIntents((*id).clone()));
             }
         }
-        let scripts = Scripts { engine, tables, sources: sources.scripts.clone(), diagnostics: Mutex::new(Vec::new()) };
+        let scripts = Scripts { engine, tables, abilities: all_abilities, sources: sources.scripts.clone(), diagnostics: Mutex::new(Vec::new()) };
         Ok(CardLibrary { cards, monsters, keywords, scripts: Arc::new(scripts) })
     }
 
@@ -254,6 +267,11 @@ impl CardLibrary {
         self.scripts.tables.get(key)
     }
 
+    /// The abilities a script declares, ids ascending.
+    pub(crate) fn abilities(&self, key: &str) -> &[ParsedAbility] {
+        self.scripts.abilities.get(key).map_or(&[], Vec::as_slice)
+    }
+
     pub(crate) fn engine(&self) -> &ScriptEngine {
         &self.scripts.engine
     }
@@ -295,8 +313,8 @@ fn expect_target(name: &str, v: &Value) -> Result<(), String> {
     }
 }
 
-/// Checks a script table's shape for its owner; returns its ability ids.
-fn validate(engine: &ScriptEngine, owner: Owner, table: &Table) -> Result<Vec<String>, String> {
+/// Checks a script table's shape for its owner; returns its abilities, ids ascending.
+fn validate(engine: &ScriptEngine, owner: Owner, table: &Table) -> Result<Vec<ParsedAbility>, String> {
     let mut abilities = Vec::new();
     for (name, value) in engine.fields(table)? {
         let n = name.as_str();
@@ -308,8 +326,7 @@ fn validate(engine: &ScriptEngine, owner: Owner, table: &Table) -> Result<Vec<St
             (Owner::Permanent | Owner::Monster, "abilities") => {
                 let Value::Table(t) = &value else { return Err("abilities must be a table".into()) };
                 for (id, ability) in engine.fields(t).map_err(|e| format!("abilities: {e}"))? {
-                    validate_ability(engine, &id, &ability)?;
-                    abilities.push(id);
+                    abilities.push(validate_ability(engine, &id, &ability)?);
                 }
             }
             (Owner::Monster, "next_intent") => expect_function(n, &value)?,
@@ -319,9 +336,10 @@ fn validate(engine: &ScriptEngine, owner: Owner, table: &Table) -> Result<Vec<St
     Ok(abilities)
 }
 
-fn validate_ability(engine: &ScriptEngine, id: &str, ability: &Value) -> Result<(), String> {
+fn validate_ability(engine: &ScriptEngine, id: &str, ability: &Value) -> Result<ParsedAbility, String> {
     let Value::Table(t) = ability else { return Err(format!("ability {id} must be a table")) };
     let mut has_run = false;
+    let mut parsed = ParsedAbility { id: id.to_string(), target: TargetKind::None, energy: 0 };
     for (name, value) in engine.fields(t).map_err(|e| format!("ability {id}: {e}"))? {
         match name.as_str() {
             "run" => {
@@ -329,12 +347,17 @@ fn validate_ability(engine: &ScriptEngine, id: &str, ability: &Value) -> Result<
                 has_run = true;
             }
             "filter" => expect_function("filter", &value).map_err(|e| format!("ability {id}: {e}"))?,
-            "target" => expect_target("target", &value).map_err(|e| format!("ability {id}: {e}"))?,
+            "target" => {
+                expect_target("target", &value).map_err(|e| format!("ability {id}: {e}"))?;
+                if let Value::String(s) = &value {
+                    parsed.target = parse_target(&s.to_string_lossy()).expect("checked");
+                }
+            }
             "cost" => {
                 let Value::Table(cost) = &value else { return Err(format!("ability {id}: cost must be a table")) };
                 for (k, v) in engine.fields(cost).map_err(|e| format!("ability {id}: cost: {e}"))? {
                     match (k.as_str(), v) {
-                        ("energy", Value::Integer(n)) if n >= 0 => {}
+                        ("energy", Value::Integer(n)) if (0..=u32::MAX as i64).contains(&n) => parsed.energy = n as u32,
                         _ => return Err(format!("ability {id}: cost allows only energy = <integer >= 0>")),
                     }
                 }
@@ -342,5 +365,5 @@ fn validate_ability(engine: &ScriptEngine, id: &str, ability: &Value) -> Result<
             other => return Err(format!("ability {id}: unknown field '{other}'")),
         }
     }
-    if has_run { Ok(()) } else { Err(format!("ability {id} needs a run function")) }
+    if has_run { Ok(parsed) } else { Err(format!("ability {id} needs a run function")) }
 }
