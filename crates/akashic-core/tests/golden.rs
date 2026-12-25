@@ -63,6 +63,7 @@ fn project(event: &Event) -> Option<String> {
                 };
                 format!("intent U{} token {} {to}", unit.0, token_text(token))
             }
+            Intent::Ability { ability, target } => format!("intent U{} ability {ability} {}", unit.0, unit_text(*target)),
         },
         Event::CardPlayed { card, .. } => format!("played C{}", card.0),
         Event::Summoned { unit, row } => format!("summoned U{} {row:?}", unit.0),

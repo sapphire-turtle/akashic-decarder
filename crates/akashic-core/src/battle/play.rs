@@ -11,9 +11,20 @@ use crate::{
 impl Battle {
     /// Applies an action. On error nothing changes.
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        if matches!(self.phase, Phase::Finished(_)) {
+        if matches!(self.phase(), Phase::Finished(_)) {
             return Err(ActionError::BattleOver);
         }
+        let result = self.apply_action(action);
+        match (result, self.settle_fault()) {
+            (Ok(mut events), Some(end)) => {
+                events.push(end);
+                Ok(events)
+            }
+            (result, _) => result,
+        }
+    }
+
+    fn apply_action(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
             Action::PlayCard { card, row, target } => {
                 self.validate_play(card, row, target)?;
@@ -236,7 +247,9 @@ impl Battle {
         } else {
             None
         };
-        if let Some(outcome) = outcome {
+        if let Some(outcome) = outcome
+            && self.phase == Phase::PlayerTurn
+        {
             self.phase = Phase::Finished(outcome);
             events.push(Event::BattleEnded(outcome));
         }

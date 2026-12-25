@@ -213,7 +213,11 @@ impl Battle {
                 (Ok(Value::Number(_)), _) => report("returned a float; numbers must be integers".into()),
                 (Ok(other), QueryValue::Int(_)) => report(format!("returned a {}, expected an integer", other.type_name())),
                 (Ok(other), QueryValue::Bool(_)) => report(format!("returned a {}, expected a boolean", other.type_name())),
-                (Err(CallError::Script(m) | CallError::Fault(m)), _) => report(m),
+                (Err(CallError::Script(m)), _) => report(m),
+                (Err(CallError::Fault(m)), _) => {
+                    let _ = self.fault.set(m.clone());
+                    report(m);
+                }
             }
         }
         value
@@ -265,10 +269,25 @@ impl Battle {
         args: &[Arg],
         mode: Mode,
     ) -> (Vec<Event>, Vec<Hit>) {
+        let (events, hits, _) = self.call_function_with::<()>(owner, unit, f, name, args, mode);
+        (events, hits)
+    }
+
+    /// `call_function`, also returning what the function returned (`None` if it did not run
+    /// or failed). A fault ends the battle.
+    pub(crate) fn call_function_with<R: mlua::FromLuaMulti>(
+        &mut self,
+        owner: &HookOwner,
+        unit: UnitId,
+        f: &mlua::Function,
+        name: &str,
+        args: &[Arg],
+        mode: Mode,
+    ) -> (Vec<Event>, Vec<Hit>, Option<R>) {
         let library = self.library.clone();
         let name = name.to_string();
         if self.hook_depth >= TRIGGER_DEPTH_LIMIT {
-            return (vec![Event::TriggerSkipped { hook: name }], Vec::new());
+            return (vec![Event::TriggerSkipped { hook: name }], Vec::new(), None);
         }
         let engine = library.engine();
         let snapshot = self.clone();
@@ -277,18 +296,24 @@ impl Battle {
         let result = match hook_args(engine.lua(), owner, unit, args, None) {
             Ok(all) => {
                 let ctx = Ctx::write(self, &mut out, owner.clone(), unit, mode);
-                engine.call_with::<_, _, ()>(f, ctx, all)
+                engine.call_with::<_, _, R>(f, ctx, all)
             }
             Err(e) => Err(CallError::Script(e.to_string())),
         };
         self.hook_depth -= 1;
         match result {
-            Ok(()) => (out.events, out.hits),
-            // Until faults end the battle, a memory fault rolls back like a script error.
-            Err(CallError::Script(message) | CallError::Fault(message)) => {
+            Ok(r) => (out.events, out.hits, Some(r)),
+            Err(CallError::Script(message)) => {
                 *self = snapshot;
                 library.report(format!("{name}: {message}"));
-                (vec![Event::ScriptError { hook: name, message }], Vec::new())
+                (vec![Event::ScriptError { hook: name, message }], Vec::new(), None)
+            }
+            Err(CallError::Fault(message)) => {
+                *self = snapshot;
+                library.report(format!("{name}: {message}"));
+                let mut events = vec![Event::ScriptError { hook: name, message: message.clone() }];
+                events.extend(self.record_fault(message));
+                (events, Vec::new(), None)
             }
         }
     }
@@ -308,7 +333,12 @@ impl Battle {
                 report(format!("returned a {}, expected a boolean", other.type_name()));
                 None
             }
-            Err(CallError::Script(m) | CallError::Fault(m)) => {
+            Err(CallError::Script(m)) => {
+                report(m);
+                None
+            }
+            Err(CallError::Fault(m)) => {
+                let _ = self.fault.set(m.clone());
                 report(m);
                 None
             }

@@ -61,7 +61,7 @@ impl Battle {
     }
 
     /// One field of an ability's script table (`run`, `filter`).
-    fn ability_function(&self, owner: &HookOwner, ability: &str, field: &str) -> Option<Function> {
+    pub(crate) fn ability_function(&self, owner: &HookOwner, ability: &str, field: &str) -> Option<Function> {
         let table = self.library.script(&owner.script_key())?;
         let abilities: Table = table.get("abilities").ok()?;
         let a: Table = abilities.get(ability).ok()?;

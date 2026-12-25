@@ -200,6 +200,11 @@ impl Table {
     }
 
     /// Set when the battle's call cap was exceeded.
+    /// The engine fault that ended the battle, if one did.
+    pub fn fault(&self) -> Option<String> {
+        self.lock().battle.fault().map(str::to_string)
+    }
+
     pub fn aborted(&self) -> Option<String> {
         self.lock().aborted.clone()
     }

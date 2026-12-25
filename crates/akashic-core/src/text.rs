@@ -69,7 +69,7 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
             if let Some(intent) = battle.intent(u.id) {
                 let summary = match battle.intent_damage(u.id) {
                     Some(damage) => format!("attack {damage}"),
-                    None => intent_summary(intent),
+                    None => intent_summary(battle, u.id, intent),
                 };
                 let _ = write!(out, " | intent: {summary}");
             }
@@ -82,8 +82,15 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
     }
 }
 
-fn intent_summary(intent: &Intent) -> String {
+fn intent_summary(battle: &Battle, unit: crate::UnitId, intent: &Intent) -> String {
     match intent {
+        Intent::Ability { ability, target } => {
+            let name = battle.abilities(unit).into_iter().find(|a| a.id == *ability).map_or(ability.clone(), |a| a.name);
+            match target.and_then(|t| battle.unit(t)) {
+                Some(t) => format!("{name} on U{} {}", t.id.0, t.name),
+                None => name,
+            }
+        }
         Intent::Attack { damage } => format!("attack {damage}"),
         Intent::AddToken { token, to } => {
             let to = match to {

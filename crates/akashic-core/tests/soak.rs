@@ -70,6 +70,7 @@ fn random_agents_never_break_invariants() {
         match b.phase() {
             Phase::Finished(Outcome::Victory { .. }) => victories += 1,
             Phase::Finished(Outcome::Defeat) => defeats += 1,
+            Phase::Finished(Outcome::Fault) => panic!("seed {seed}: fault {:?}", b.fault()),
             Phase::PlayerTurn => {}
         }
     }

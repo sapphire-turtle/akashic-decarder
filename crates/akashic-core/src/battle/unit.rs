@@ -41,8 +41,10 @@ pub struct Unit {
     /// The printed attack: the player's setup attack, a creature's or a monster's.
     pub(crate) base_attack: u32,
     pub(crate) bonus_hp: i32,
-    /// Index into the monster's intent list; `None` for non-monsters.
-    pub(crate) intent_index: Option<usize>,
+    /// A monster's telegraphed next action; `None` when it idles (and for non-monsters).
+    pub(crate) intent: Option<crate::Intent>,
+    /// Position in the monster's intent list, for monsters without `next_intent`.
+    pub(crate) intent_cycle: usize,
 }
 
 impl Unit {
@@ -61,7 +63,8 @@ impl Unit {
             base_max_hp: hp,
             base_attack: attack,
             bonus_hp: 0,
-            intent_index: None,
+            intent: None,
+            intent_cycle: 0,
         }
     }
 

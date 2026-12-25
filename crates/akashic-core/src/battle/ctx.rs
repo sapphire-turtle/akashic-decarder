@@ -31,7 +31,6 @@ pub(crate) fn amount(v: &Value, lo: i64, hi: i64) -> mlua::Result<i64> {
 
 /// What a script call is allowed to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Choose is used from a later commit on.
 pub(crate) enum Mode {
     /// A rule query or a filter: reads only.
     Query,

@@ -57,7 +57,7 @@ impl super::Battle {
     /// for attacks it offers the auto plan and "no attacks". Build other declarations from
     /// `attack_options()`. Empty when the battle is over.
     pub fn legal_actions(&self) -> Vec<Action> {
-        if matches!(self.phase, super::Phase::Finished(_)) {
+        if matches!(self.phase(), super::Phase::Finished(_)) {
             return Vec::new();
         }
         let targets: Vec<Option<UnitId>> =

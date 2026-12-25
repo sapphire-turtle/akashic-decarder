@@ -119,10 +119,13 @@ pub struct MonsterDef {
     pub intents: Vec<Intent>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a monster telegraphs for its next turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Intent {
     Attack { damage: u32 },
     AddToken { token: Token, to: IntentTarget },
+    /// One of the monster's own abilities; chosen only by a `next_intent` script.
+    Ability { ability: String, target: Option<crate::UnitId> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

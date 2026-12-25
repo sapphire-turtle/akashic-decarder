@@ -48,6 +48,9 @@ pub async fn play_battle(battle: Battle, seed: u64, player: &mut dyn Player, lim
                 break 'battle match outcome {
                     Outcome::Victory { player_hp } => BattleResult::Victory { player_hp },
                     Outcome::Defeat => BattleResult::Defeat,
+                    Outcome::Fault => {
+                        BattleResult::Aborted(format!("script fault: {}", table.fault().unwrap_or_default()))
+                    }
                 };
             }
             table.begin_turn();
