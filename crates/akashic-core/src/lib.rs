@@ -9,6 +9,7 @@ mod ids;
 mod event;
 mod library;
 mod script;
+mod info;
 mod text;
 
 pub use config::RulesConfig;
@@ -21,4 +22,5 @@ pub use library::{CardLibrary, LibrarySources, LoadError};
 pub use battle::{AbilityInfo, Action, ActionError, AttackDecl, Battle, BattleSetup, Outcome, Phase, PlayerSetup, SetupError, Status, Temporary, Unit, UnitSource};
 pub use event::Event;
 pub use script::strip_comments;
-pub use text::render_text;
+pub use info::{card_info, keyword_info};
+pub use text::{human_card_text, keyword_hover_text, render_human, render_text};

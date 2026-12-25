@@ -202,6 +202,11 @@ impl Battle {
         if self.fault.get().is_some() { Phase::Finished(Outcome::Fault) } else { self.phase }
     }
 
+    /// The card library this battle plays with.
+    pub fn library(&self) -> &Arc<CardLibrary> {
+        &self.library
+    }
+
     /// The message of the engine fault that ended the battle, if one did.
     pub fn fault(&self) -> Option<&str> {
         self.fault.get().map(String::as_str)

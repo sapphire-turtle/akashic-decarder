@@ -42,11 +42,11 @@ fn telegraphed_attack_includes_attack_tokens() {
 }
 
 #[test]
-fn render_hides_attack_of_monsters_without_counter() {
+fn render_shows_monster_attack() {
     let b = common::battle(&["spark"; 5], &["goblin", "turtle"]);
     let t = render_text(&b);
-    assert!(t.contains("[U1] goblin HP 3/3 |"), "{t}");
-    assert!(t.contains("[U2] turtle HP 10/10 counter ATK 2"), "{t}");
+    assert!(t.contains("[U1] goblin HP 3/3 ATK "), "{t}");
+    assert!(t.contains("[U2] turtle HP 10/10 ATK 2"), "{t}");
 }
 
 #[test]
