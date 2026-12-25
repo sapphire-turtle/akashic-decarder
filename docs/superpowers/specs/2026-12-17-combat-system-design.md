@@ -139,6 +139,8 @@ that into a chore. Small decisions, such as which target to attack, must matter.
 
 ### 5.4 Ranged
 
+> **Amended by the card definition design (2026-12-21):** Ranged is now defined by its keyword script (`data/scripts/keywords/ranged.lua`, the `can_attack` and `can_reach` queries); the rule below is unchanged. See the [card definition design](2026-12-21-card-definition-design.md), §6.
+
 - Ranged is an ability. It can be gained later through equipment (a bow,
   etc.); some creatures may have it innately.
 - A unit with Ranged can attack from the back row.
@@ -174,6 +176,8 @@ that into a chore. Small decisions, such as which target to attack, must matter.
   with full stock is left to the builder (§7).
 
 ### 5.7 Battle flow
+
+> **Amended by the card definition design (2026-12-21):** the card phase also allows activating abilities. Units have a tapped state, cleared at the start of their side's turn; activating an ability taps the unit, and a tapped unit cannot attack unless a keyword allows it. See the [card definition design](2026-12-21-card-definition-design.md), §6.
 
 **Battle start**
 
@@ -211,6 +215,8 @@ that into a chore. Small decisions, such as which target to attack, must matter.
 
 ### 5.8 Damage resolution
 
+> **Amended by the card definition design (2026-12-21):** Counter is now defined by its keyword script (`data/scripts/keywords/counter.lua`, the `on_attacked` event adding a hit); the rule below is unchanged. See the [card definition design](2026-12-21-card-definition-design.md), §6.
+
 - All declared attack damage is applied **simultaneously**; deaths are checked
   afterwards.
   - The order of attacks never changes the result.
@@ -236,6 +242,8 @@ that into a chore. Small decisions, such as which target to attack, must matter.
 
 ## 6. Requirements for AI play
 
+> **Amended by the card definition design (2026-12-21):** "what is given to an LLM about cards is structured data" becomes: structured data plus the card's Lua script, with comments removed. Human card text is never shown to an AI. See the [card definition design](2026-12-21-card-definition-design.md), §6.
+
 - The whole board can be rendered as text: each side's units, rows, HP,
   tokens, the visible part of hands, deck lists, enemy intents.
 - Legal actions can be enumerated for each phase.
@@ -249,6 +257,8 @@ that into a chore. Small decisions, such as which target to attack, must matter.
   structured data; free text from mod cards is untrusted.
 
 ## 7. Left to the builder
+
+> **Amended by the card definition design (2026-12-21):** fine-grained ordering is now the layer order of the card definition design (§5.5). See the [card definition design](2026-12-21-card-definition-design.md), §6.
 
 - What happens when a consumable is played with full stock (cannot play,
   discard and replace, etc.).

@@ -73,6 +73,8 @@ Anti-goals
 
 ### 5.2 The table and its tools
 
+> **Amended by the card definition design (2026-12-21):** two new tools, `get_card` (a unit, a hand or stocked card, or a card id: its stats, keywords and comment-stripped Lua script) and `get_keyword` (a keyword's parameter and script). The board text adds the script of each card in hand, and activated abilities appear in the action list. See the [card definition design](2026-12-21-card-definition-design.md), §6.
+
 The **table** wraps one battle and is shared by the driver and the player.
 Every backend calls the same three tools on it:
 

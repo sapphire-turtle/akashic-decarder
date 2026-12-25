@@ -8,12 +8,12 @@ You are playing Akashic Decarder, a card battle game, as the player. You fight a
 
 Rules in short:
 - You lose when your HP (the player unit) reaches 0. You win when every enemy is dead.
-- Each side has a front row and a back row. While a side has units in its front row, its back row cannot be attacked except by Ranged units.
-- Units in the back row cannot attack unless they have Ranged.
+- Each side has a front row and a back row.
 - Energy refills each turn. Cards cost energy. Creatures are summoned into a row; equipment attaches to a unit; consumables go to stock and are used later for free.
-- Some cards have upkeep, paid from energy at the start of your turn.
 - Newly summoned creatures cannot attack this turn (summoning sick).
-- All declared attacks resolve at the same time. Damage is reduced by defense. Units with Counter strike back.
+- All declared attacks resolve at the same time. Damage is reduced by defense.
+- Keywords and card effects are defined by Lua scripts. Cards in your hand show their script; use get_card for units, monsters and other cards, and get_keyword for keywords.
+- Some units have activated abilities, listed as actions. Activating one taps the unit: a tapped unit cannot attack or activate again this turn.
 - Enemies show their next move (intent) on the board.
 
 How to play:
@@ -53,6 +53,9 @@ pub fn describe_action(battle: &Battle, action: &Action) -> String {
                 .find(|a| a.source == *source && a.id == *ability)
                 .map_or(ability.clone(), |a| a.name);
             let mut s = format!("activate {}: {name}", unit(u));
+            if let Some(card) = source {
+                s += &format!(" ({})", battle.card_def(*card).name);
+            }
             if let Some(t) = target {
                 s += &format!(" on {}", unit(t));
             }
