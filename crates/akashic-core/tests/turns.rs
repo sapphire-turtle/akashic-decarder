@@ -49,7 +49,7 @@ fn turtle_cycles_intents() {
     let mut b = battle(&["spark"; 10], &["turtle"]);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::AddToken { token: Token::Defense(1), to: IntentTarget::SelfUnit }));
     end_turn(&mut b);
-    assert_eq!(b.unit(UnitId(1)).unwrap().defense(), 1);
+    assert_eq!(b.defense(UnitId(1)), 1);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::Attack { damage: 4 }));
     end_turn(&mut b);
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 26);

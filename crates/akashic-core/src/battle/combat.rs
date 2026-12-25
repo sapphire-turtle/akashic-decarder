@@ -3,23 +3,18 @@
 use std::collections::HashSet;
 
 use super::{Battle, Phase};
-use crate::{ActionError, AttackDecl, Event, PLAYER_SIDE, Row, UnitId};
+use crate::{ActionError, AttackDecl, Event, PLAYER_SIDE, UnitId};
 
 impl Battle {
-    /// Alive, not summoning-sick, and in the front row or Ranged.
-    pub fn can_attack(&self, unit: UnitId) -> bool {
-        self.unit(unit)
-            .is_some_and(|u| !u.summoning_sick && (u.row == Row::Front || u.has_keyword("ranged")))
-    }
-
-    /// Opposing units the attacker may target: the front row, plus the back row when the
-    /// front row is empty or the attacker is Ranged. Ordered by id.
+    /// Opposing units the attacker can reach and may target, ordered by id.
     pub fn attackable_targets(&self, attacker: UnitId) -> Vec<UnitId> {
         let Some(a) = self.unit(attacker) else { return Vec::new() };
-        let opponents = || self.units.iter().filter(move |u| u.side != a.side);
-        let front_empty = !opponents().any(|u| u.row == Row::Front);
-        let reach_back = front_empty || a.has_keyword("ranged");
-        opponents().filter(|u| u.row == Row::Front || reach_back).map(|u| u.id).collect()
+        self.units
+            .iter()
+            .filter(|u| u.side != a.side)
+            .map(|u| u.id)
+            .filter(|&t| self.can_reach(attacker, t) && self.can_be_targeted(t, attacker, None))
+            .collect()
     }
 
     /// Every player-side unit that can attack now, with its targets.
@@ -37,7 +32,7 @@ impl Battle {
     /// kill it.
     pub fn auto_attack_plan(&self) -> Vec<AttackDecl> {
         let mut options = self.attack_options();
-        options.sort_by_key(|(id, _)| std::cmp::Reverse(self.unit(*id).map_or(0, |u| u.attack())));
+        options.sort_by_key(|(id, _)| std::cmp::Reverse(self.attack(*id)));
         let mut remaining: Vec<(UnitId, i64)> = self
             .units
             .iter()
@@ -47,16 +42,19 @@ impl Battle {
         let mut plan = Vec::new();
         for (attacker, targets) in options {
             let a = self.unit(attacker).expect("listed");
+            let a_attack = self.attack(attacker) as i64;
+            let a_defense = self.defense(attacker);
             let left = |t: &UnitId| remaining.iter().find(|(id, _)| id == t).map_or(0, |(_, hp)| *hp);
             let damage_to = |t: &UnitId| {
-                let defense = self.unit(*t).map_or(0, |u| u.defense()) as i64;
-                (a.attack() as i64 - defense).max(0)
+                let defense = self.defense(*t) as i64;
+                (a_attack - defense).max(0)
             };
             let safe = |t: &UnitId| {
-                let counter = self
-                    .unit(*t)
-                    .filter(|u| u.has_keyword("counter"))
-                    .map_or(0, |u| u.attack().saturating_sub(a.defense()));
+                let counter = if self.has_keyword(*t, "counter") {
+                    self.attack(*t).saturating_sub(a_defense)
+                } else {
+                    0
+                };
                 counter < a.hp
             };
             let pool: Vec<UnitId> = targets.iter().copied().filter(|t| left(t) > 0 && safe(t)).collect();
@@ -100,7 +98,7 @@ impl Battle {
     pub(crate) fn declare_attacks(&mut self, decls: Vec<AttackDecl>) -> Vec<Event> {
         let hits = decls
             .iter()
-            .map(|d| (d.attacker, d.target, self.unit(d.attacker).expect("validated").attack()))
+            .map(|d| (d.attacker, d.target, self.attack(d.attacker)))
             .collect();
         let mut events = self.resolve_attacks(hits);
         if self.phase == Phase::PlayerTurn {
@@ -117,8 +115,8 @@ impl Battle {
         for (attacker, target, amount) in hits {
             events.push(Event::Attacked { attacker, target, damage: amount });
             damage.push((target, amount));
-            if let Some(t) = self.unit(target).filter(|t| t.has_keyword("counter")) {
-                damage.push((attacker, t.attack()));
+            if self.unit(target).is_some() && self.has_keyword(target, "counter") {
+                damage.push((attacker, self.attack(target)));
             }
         }
         for (unit, amount) in damage {

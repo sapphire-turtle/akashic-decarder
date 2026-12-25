@@ -1,6 +1,6 @@
 //! End of the player's turn, the monsters' turn, and the start of the next player turn.
 
-use super::{Battle, Phase, UnitSource};
+use super::{Battle, Phase, Temporary, UnitSource};
 use crate::{AttackTargetRule, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, Token, UnitId};
 
 impl Battle {
@@ -44,7 +44,7 @@ impl Battle {
                 };
                 for t in targets {
                     let unit = self.unit_mut(t).expect("alive");
-                    unit.tokens.push(token);
+                    unit.temporaries.push(Temporary::Token(token));
                     events.push(Event::TokenAdded { unit: t, token });
                 }
             }
@@ -70,8 +70,7 @@ impl Battle {
         let Intent::Attack { damage } = *self.intent(monster)? else { return None };
         let bonus: i64 = self
             .unit(monster)?
-            .tokens
-            .iter()
+            .tokens()
             .map(|t| if let Token::Attack(n) = t { *n as i64 } else { 0 })
             .sum();
         Some((damage as i64 + bonus).max(0) as u32)
@@ -118,9 +117,7 @@ impl Battle {
         self.units
             .iter()
             .filter(|u| u.side == PLAYER_SIDE)
-            .filter(|u| matches!(u.source, UnitSource::Creature(_)))
-            .filter_map(|u| u.keyword_param("upkeep"))
-            .map(|n| n.clamp(0, u32::MAX as i64) as u32)
-            .sum()
+            .map(|u| self.upkeep_of(u.id))
+            .fold(0u32, u32::saturating_add)
     }
 }

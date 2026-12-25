@@ -78,7 +78,7 @@ impl super::Battle {
             let (kind, _) = self.card_def(card).kind.effects().expect("consumable");
             let needs_target = self.card_needs_target(card);
             for &target in &targets {
-                if needs_target == target.is_some() && self.validate_target(kind, target).is_ok() {
+                if needs_target == target.is_some() && self.validate_target(kind, target, card).is_ok() {
                     actions.push(Action::UseStocked { slot, target });
                 }
             }

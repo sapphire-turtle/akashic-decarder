@@ -51,5 +51,5 @@ fn deck_list_is_counts_sorted() {
 fn player_unit_reflects_setup() {
     let b = common::battle(&["spark"], &["goblin"]);
     let p = b.unit(b.player_id()).unwrap();
-    assert_eq!((p.hp, p.max_hp(), p.attack(), p.row), (30, 30, 2, Row::Back));
+    assert_eq!((p.hp, p.max_hp(), b.attack(p.id), p.row), (30, 30, 2, Row::Back));
 }

@@ -1,6 +1,6 @@
 //! The card phase: playing cards from hand and using stocked consumables.
 
-use super::{Battle, Outcome, Phase, Unit, UnitSource};
+use super::{Battle, Outcome, Phase, Temporary, Unit, UnitSource};
 use crate::{
     Action, ActionError, CardInstanceId, CardKind, ENEMY_SIDE, Effect, Event, PLAYER_SIDE, Row,
     SideId, TargetKind, UnitId,
@@ -20,7 +20,7 @@ impl Battle {
             Action::UseStocked { slot, target } => {
                 let card = *self.stock.get(slot).ok_or(ActionError::EmptyStockSlot)?;
                 let (kind, _) = self.card_def(card).kind.effects().expect("stock holds consumables");
-                self.validate_target(kind, target)?;
+                self.validate_target(kind, target, card)?;
                 Ok(self.use_stocked(slot, target))
             }
             Action::DeclareAttacks(decls) => {
@@ -51,7 +51,7 @@ impl Battle {
                 }
                 Ok(())
             }
-            CardKind::Equipment { .. } => self.validate_target(TargetKind::AllyUnit, target),
+            CardKind::Equipment { .. } => self.validate_target(TargetKind::AllyUnit, target, card),
             CardKind::Consumable { .. } => {
                 if self.stock.len() >= self.config.stock_slots {
                     return Err(ActionError::StockFull);
@@ -60,13 +60,19 @@ impl Battle {
             }
             kind => {
                 let (target_kind, _) = kind.effects().expect("one-shots have effects");
-                self.validate_target(target_kind, target)
+                self.validate_target(target_kind, target, card)
             }
         }
     }
 
-    /// Checks `target` against a card's target kind, from the player's side. Rows are ignored.
-    pub(crate) fn validate_target(&self, kind: TargetKind, target: Option<UnitId>) -> Result<(), ActionError> {
+    /// Checks `target` against a card's target kind, from the player's side, and asks the
+    /// target's `can_be_targeted` with the player as source. Rows are ignored.
+    pub(crate) fn validate_target(
+        &self,
+        kind: TargetKind,
+        target: Option<UnitId>,
+        card: CardInstanceId,
+    ) -> Result<(), ActionError> {
         let wanted: fn(SideId) -> bool = match kind {
             TargetKind::None | TargetKind::AllEnemies => return Ok(()),
             TargetKind::AllyUnit => |s| s == PLAYER_SIDE,
@@ -75,7 +81,9 @@ impl Battle {
         };
         let target = target.ok_or(ActionError::TargetRequired)?;
         match self.unit(target) {
-            Some(u) if wanted(u.side) => Ok(()),
+            Some(u) if wanted(u.side) && self.can_be_targeted(target, self.player_id(), Some(&self.card_def(card).id)) => {
+                Ok(())
+            }
             _ => Err(ActionError::InvalidTarget),
         }
     }
@@ -90,7 +98,6 @@ impl Battle {
                 let row = row.expect("validated");
                 let id = self.alloc_unit_id();
                 let mut unit = Unit::new(id, PLAYER_SIDE, row, def.name, hp, attack, UnitSource::Creature(card));
-                unit.keywords = def.keywords.clone();
                 unit.summoning_sick = true;
                 self.units.push(unit);
                 events.push(Event::Summoned { unit: id, row });
@@ -98,10 +105,8 @@ impl Battle {
             CardKind::Equipment { attack, hp, defense } => {
                 let target = target.expect("validated");
                 let unit = self.unit_mut(target).expect("validated");
-                unit.bonus_attack += attack;
+                let _ = (attack, defense); // Layer bonuses, read from the card by `steps`.
                 unit.bonus_hp += hp;
-                unit.bonus_defense += defense;
-                unit.keywords.extend(def.keywords.iter().cloned());
                 unit.equipment.push(card);
                 unit.hp = if hp > 0 { unit.hp + hp as u32 } else { unit.hp.min(unit.max_hp()) };
                 events.push(Event::Equipped { card, unit: target });
@@ -155,7 +160,7 @@ impl Battle {
                 Effect::AddToken(token) => {
                     for &t in &targets {
                         if let Some(u) = self.unit_mut(t) {
-                            u.tokens.push(token);
+                            u.temporaries.push(Temporary::Token(token));
                             events.push(Event::TokenAdded { unit: t, token });
                         }
                     }
@@ -172,8 +177,9 @@ impl Battle {
 
     /// Deals damage reduced by the target's defense. Dead units stay until `finish_batch`.
     pub(crate) fn deal_damage(&mut self, target: UnitId, amount: u32) -> Vec<Event> {
+        let defense = self.defense(target);
         let Some(unit) = self.unit_mut(target) else { return Vec::new() };
-        let dealt = amount.saturating_sub(unit.defense()).min(unit.hp);
+        let dealt = amount.saturating_sub(defense).min(unit.hp);
         unit.hp -= dealt;
         vec![Event::Damaged { unit: target, amount: dealt }]
     }

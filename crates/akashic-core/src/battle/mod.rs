@@ -2,7 +2,9 @@
 
 mod action;
 mod combat;
+mod ctx;
 mod enemy;
+mod hooks;
 mod play;
 mod unit;
 mod zones;
@@ -15,7 +17,7 @@ use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 
 pub use action::{Action, ActionError, AttackDecl};
-pub use unit::{Unit, UnitSource};
+pub use unit::{Temporary, Unit, UnitSource};
 
 use crate::{
     CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row,
@@ -135,7 +137,6 @@ impl Battle {
                 def.attack,
                 UnitSource::Monster(def.id.clone()),
             );
-            unit.keywords = def.keywords.clone();
             unit.intent_index = Some(0);
             battle.units.push(unit);
         }

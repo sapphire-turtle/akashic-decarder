@@ -51,14 +51,15 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
             // A monster's own attack only matters for Counter; its attacks come from intents.
             let monster = matches!(u.source, UnitSource::Monster(_));
             if !monster {
-                let _ = write!(out, " ATK {}", u.attack());
-            } else if u.has_keyword("counter") {
-                let _ = write!(out, " counter ATK {}", u.attack());
+                let _ = write!(out, " ATK {}", battle.attack(u.id));
+            } else if battle.has_keyword(u.id, "counter") {
+                let _ = write!(out, " counter ATK {}", battle.attack(u.id));
             }
-            if u.defense() > 0 {
-                let _ = write!(out, " DEF {}", u.defense());
+            let defense = battle.defense(u.id);
+            if defense > 0 {
+                let _ = write!(out, " DEF {defense}");
             }
-            let _ = write!(out, "{}", keywords_summary(battle, u.keywords()));
+            let _ = write!(out, "{}", keywords_summary(battle, &battle.keywords(u.id)));
             if u.summoning_sick {
                 let _ = write!(out, " (summoning sick)");
             }
