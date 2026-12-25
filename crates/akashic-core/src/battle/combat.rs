@@ -3,13 +3,13 @@
 use std::collections::HashSet;
 
 use super::{Battle, Phase};
-use crate::{ActionError, AttackDecl, Event, Keyword, PLAYER_SIDE, Row, UnitId};
+use crate::{ActionError, AttackDecl, Event, PLAYER_SIDE, Row, UnitId};
 
 impl Battle {
     /// Alive, not summoning-sick, and in the front row or Ranged.
     pub fn can_attack(&self, unit: UnitId) -> bool {
         self.unit(unit)
-            .is_some_and(|u| !u.summoning_sick && (u.row == Row::Front || u.has_keyword(Keyword::Ranged)))
+            .is_some_and(|u| !u.summoning_sick && (u.row == Row::Front || u.has_keyword("ranged")))
     }
 
     /// Opposing units the attacker may target: the front row, plus the back row when the
@@ -18,7 +18,7 @@ impl Battle {
         let Some(a) = self.unit(attacker) else { return Vec::new() };
         let opponents = || self.units.iter().filter(move |u| u.side != a.side);
         let front_empty = !opponents().any(|u| u.row == Row::Front);
-        let reach_back = front_empty || a.has_keyword(Keyword::Ranged);
+        let reach_back = front_empty || a.has_keyword("ranged");
         opponents().filter(|u| u.row == Row::Front || reach_back).map(|u| u.id).collect()
     }
 
@@ -55,7 +55,7 @@ impl Battle {
             let safe = |t: &UnitId| {
                 let counter = self
                     .unit(*t)
-                    .filter(|u| u.has_keyword(Keyword::Counter))
+                    .filter(|u| u.has_keyword("counter"))
                     .map_or(0, |u| u.attack().saturating_sub(a.defense()));
                 counter < a.hp
             };
@@ -117,7 +117,7 @@ impl Battle {
         for (attacker, target, amount) in hits {
             events.push(Event::Attacked { attacker, target, damage: amount });
             damage.push((target, amount));
-            if let Some(t) = self.unit(target).filter(|t| t.has_keyword(Keyword::Counter)) {
+            if let Some(t) = self.unit(target).filter(|t| t.has_keyword("counter")) {
                 damage.push((attacker, t.attack()));
             }
         }

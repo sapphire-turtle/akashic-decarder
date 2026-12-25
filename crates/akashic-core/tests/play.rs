@@ -1,7 +1,7 @@
 mod common;
 
 use akashic_core::{
-    Action, ActionError, CardInstanceId, Event, Keyword, Outcome, PLAYER_SIDE, Phase, Row, UnitId,
+    Action, ActionError, CardInstanceId, Event, Outcome, PLAYER_SIDE, Phase, Row, UnitId,
 };
 use common::{battle, battle_with, play, unit_named};
 
@@ -82,7 +82,7 @@ fn bow_grants_ranged_and_attack() {
     let ev = play(&mut b, 0, None, Some(0)).unwrap();
     let p = b.unit(b.player_id()).unwrap();
     assert_eq!(p.attack(), 3);
-    assert!(p.has_keyword(Keyword::Ranged));
+    assert!(p.has_keyword("ranged"));
     assert_eq!(p.equipment, vec![CardInstanceId(0)]);
     assert!(ev.contains(&Event::Equipped { card: CardInstanceId(0), unit: UnitId(0) }));
 }

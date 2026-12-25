@@ -150,6 +150,7 @@ impl ScriptEngine {
     }
 
     /// Same as `call`, with `ctx` created in a scope and passed as the first argument.
+    #[allow(dead_code)] // Battle hooks use it from a later commit on.
     pub(crate) fn call_with<T: UserData, A: IntoLuaMulti, R: FromLuaMulti>(
         &self,
         f: &Function,
@@ -167,7 +168,23 @@ impl ScriptEngine {
             .map_err(classify)
     }
 
+    /// The string-keyed fields of a (frozen) script table, sorted by key. Other keys are an error.
+    pub(crate) fn fields(&self, t: &Table) -> Result<Vec<(String, Value)>, String> {
+        let store = sandbox::frozen_store(t).unwrap_or_else(|| t.clone());
+        let mut out = Vec::new();
+        for pair in store.pairs::<Value, Value>() {
+            let (k, v) = pair.map_err(|e| e.to_string())?;
+            match k {
+                Value::String(s) => out.push((s.to_string_lossy(), v)),
+                other => return Err(format!("unexpected {} key", other.type_name())),
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(out)
+    }
+
     /// The Lua state, for building argument values.
+    #[allow(dead_code)] // Battle hooks use it from a later commit on.
     pub(crate) fn lua(&self) -> &Lua {
         &self.lua
     }

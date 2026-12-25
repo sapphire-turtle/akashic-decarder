@@ -1,7 +1,7 @@
 //! End of the player's turn, the monsters' turn, and the start of the next player turn.
 
 use super::{Battle, Phase, UnitSource};
-use crate::{AttackTargetRule, CardKind, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, Token, UnitId};
+use crate::{AttackTargetRule, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, Token, UnitId};
 
 impl Battle {
     /// Discard the hand, run the monsters' turn, then start the next player turn.
@@ -118,13 +118,9 @@ impl Battle {
         self.units
             .iter()
             .filter(|u| u.side == PLAYER_SIDE)
-            .filter_map(|u| match u.source {
-                UnitSource::Creature(card) => match self.card_def(card).kind {
-                    CardKind::Creature { upkeep, .. } => Some(upkeep),
-                    _ => None,
-                },
-                _ => None,
-            })
+            .filter(|u| matches!(u.source, UnitSource::Creature(_)))
+            .filter_map(|u| u.keyword_param("upkeep"))
+            .map(|n| n.clamp(0, u32::MAX as i64) as u32)
             .sum()
     }
 }

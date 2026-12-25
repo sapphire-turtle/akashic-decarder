@@ -4,7 +4,7 @@
 use std::fmt::Write;
 
 use crate::{
-    Battle, CardKind, ENEMY_SIDE, Effect, Intent, IntentTarget, Keyword, PLAYER_SIDE, Phase, Row,
+    Battle, CardDef, CardKind, ENEMY_SIDE, Effect, Intent, IntentTarget, KeywordRef, PLAYER_SIDE, Phase, Row,
     SideId, TargetKind, Token, Unit, UnitSource,
 };
 
@@ -24,12 +24,12 @@ pub fn render_text(battle: &Battle) -> String {
     }
     for &card in battle.hand() {
         let def = battle.card_def(card);
-        let _ = writeln!(out, "  [C{}] {} (cost {}): {}", card.0, def.name, def.cost, card_summary(&def.kind));
+        let _ = writeln!(out, "  [C{}] {} (cost {}): {}", card.0, def.name, def.cost, card_summary(battle, def));
     }
     let _ = writeln!(out, "Stock ({}/{}):", battle.stock().len(), battle.config().stock_slots);
     for (slot, &card) in battle.stock().iter().enumerate() {
         let def = battle.card_def(card);
-        let _ = writeln!(out, "  [S{slot}] {}: {}", def.name, card_summary(&def.kind));
+        let _ = writeln!(out, "  [S{slot}] {}: {}", def.name, card_summary(battle, def));
     }
     let _ = writeln!(out, "Deck: {} cards | Discard: {} cards", battle.deck_len(), battle.discard().len());
     let list: Vec<String> = battle.deck_list().into_iter().map(|(id, n)| format!("{id} x{n}")).collect();
@@ -52,17 +52,13 @@ fn render_side(out: &mut String, battle: &Battle, side: SideId, title: &str) {
             let monster = matches!(u.source, UnitSource::Monster(_));
             if !monster {
                 let _ = write!(out, " ATK {}", u.attack());
-            } else if u.has_keyword(Keyword::Counter) {
+            } else if u.has_keyword("counter") {
                 let _ = write!(out, " counter ATK {}", u.attack());
             }
             if u.defense() > 0 {
                 let _ = write!(out, " DEF {}", u.defense());
             }
-            for k in [Keyword::Ranged, Keyword::Counter] {
-                if u.has_keyword(k) {
-                    let _ = write!(out, " {k:?}");
-                }
-            }
+            let _ = write!(out, "{}", keywords_summary(battle, u.keywords()));
             if u.summoning_sick {
                 let _ = write!(out, " (summoning sick)");
             }
@@ -102,20 +98,30 @@ fn token_summary(token: &Token) -> String {
     }
 }
 
-fn keywords_summary(keywords: &[Keyword]) -> String {
-    keywords.iter().map(|k| format!(" {k:?}")).collect()
+/// Keyword names with their parameters, as in " Ranged Upkeep 1". The same keyword from two
+/// sources shows once.
+fn keywords_summary(battle: &Battle, keywords: &[KeywordRef]) -> String {
+    let mut out = String::new();
+    for (i, KeywordRef(id, param)) in keywords.iter().enumerate() {
+        if keywords[i + 1..].iter().any(|k| k.0 == *id) {
+            continue;
+        }
+        let name = battle.library.keyword(id).map_or(id.as_str(), |k| k.name.as_str());
+        let _ = write!(out, " {name}");
+        if let Some(n) = param {
+            let _ = write!(out, " {n}");
+        }
+    }
+    out
 }
 
-fn card_summary(kind: &CardKind) -> String {
-    match kind {
-        CardKind::Creature { attack, hp, keywords, upkeep } => {
-            let mut s = format!("creature ATK {attack} HP {hp}{}", keywords_summary(keywords));
-            if *upkeep > 0 {
-                let _ = write!(s, " upkeep {upkeep}");
-            }
-            s
+fn card_summary(battle: &Battle, def: &CardDef) -> String {
+    let keywords = &def.keywords;
+    match &def.kind {
+        CardKind::Creature { attack, hp } => {
+            format!("creature ATK {attack} HP {hp}{}", keywords_summary(battle, keywords))
         }
-        CardKind::Equipment { attack, hp, defense, keywords } => {
+        CardKind::Equipment { attack, hp, defense } => {
             let mut parts = Vec::new();
             if *attack != 0 {
                 parts.push(format!("ATK {attack:+}"));
@@ -126,7 +132,7 @@ fn card_summary(kind: &CardKind) -> String {
             if *defense != 0 {
                 parts.push(format!("DEF +{defense}"));
             }
-            format!("equipment (ally) {}{}", parts.join(" "), keywords_summary(keywords))
+            format!("equipment (ally) {}{}", parts.join(" "), keywords_summary(battle, keywords))
         }
         CardKind::Consumable { target, effects } => effects_summary("consumable", *target, effects),
         CardKind::Alteration { target, effects } => effects_summary("alteration", *target, effects),

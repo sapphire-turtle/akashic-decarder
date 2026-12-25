@@ -5,6 +5,8 @@
 //! never re-blessed. Only `project`, `action_text` and the library loading may change, and only
 //! to follow a type change.
 
+mod common;
+
 use std::sync::Arc;
 
 use akashic_core::{
@@ -13,8 +15,6 @@ use akashic_core::{
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-const CARDS: &str = include_str!("../../../data/cards.ron");
-const MONSTERS: &str = include_str!("../../../data/monsters.ron");
 const DECK: [&str; 15] = [
     "ember",
     "frost_wind",
@@ -37,7 +37,7 @@ const ENCOUNTERS: [[&str; 2]; 4] =
 const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/random_battles.txt");
 
 fn library() -> Arc<CardLibrary> {
-    Arc::new(CardLibrary::from_ron(CARDS, MONSTERS).expect("sample data parses"))
+    Arc::new(CardLibrary::load(&common::data_sources()).expect("sample data loads"))
 }
 
 fn token_text(token: &Token) -> String {

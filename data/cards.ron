@@ -7,11 +7,11 @@
     // Creatures
     (id: "squire", name: "Squire", cost: 1, kind: Creature(attack: 2, hp: 3)),
     (id: "golem", name: "Golem", cost: 2, kind: Creature(attack: 3, hp: 7)),
-    (id: "archer_scout", name: "Archer Scout", cost: 1, kind: Creature(attack: 1, hp: 2, keywords: [Ranged])),
-    (id: "thornback", name: "Thornback", cost: 2, kind: Creature(attack: 2, hp: 4, keywords: [Counter])),
-    (id: "elemental_lord", name: "Elemental Lord", cost: 3, kind: Creature(attack: 7, hp: 10, upkeep: 1)),
+    (id: "archer_scout", name: "Archer Scout", cost: 1, kind: Creature(attack: 1, hp: 2), keywords: [("ranged", None)]),
+    (id: "thornback", name: "Thornback", cost: 2, kind: Creature(attack: 2, hp: 4), keywords: [("counter", None)]),
+    (id: "elemental_lord", name: "Elemental Lord", cost: 3, kind: Creature(attack: 7, hp: 10), keywords: [("upkeep", Some(1))]),
     // Equipment
-    (id: "longbow", name: "Longbow", cost: 1, kind: Equipment(attack: 1, keywords: [Ranged])),
+    (id: "longbow", name: "Longbow", cost: 1, kind: Equipment(attack: 1), keywords: [("ranged", None)]),
     (id: "iron_shield", name: "Iron Shield", cost: 1, kind: Equipment(defense: 2)),
     // Consumables
     (id: "potion", name: "Potion", cost: 1, kind: Consumable(target: None, effects: [HealPlayer(6)])),

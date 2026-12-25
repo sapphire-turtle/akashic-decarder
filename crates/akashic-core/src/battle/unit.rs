@@ -1,4 +1,4 @@
-use crate::{CardInstanceId, Keyword, Row, SideId, Token, UnitId};
+use crate::{CardInstanceId, KeywordRef, Row, SideId, Token, UnitId};
 
 /// Where a unit came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct Unit {
     pub equipment: Vec<CardInstanceId>,
     pub(crate) base_max_hp: u32,
     pub(crate) base_attack: u32,
-    pub(crate) keywords: Vec<Keyword>,
+    pub(crate) keywords: Vec<KeywordRef>,
     pub(crate) bonus_attack: i32,
     pub(crate) bonus_hp: i32,
     pub(crate) bonus_defense: u32,
@@ -69,8 +69,18 @@ impl Unit {
         (self.base_max_hp as i64 + self.bonus_hp as i64).max(1) as u32
     }
 
-    pub fn has_keyword(&self, keyword: Keyword) -> bool {
-        self.keywords.contains(&keyword)
+    pub fn has_keyword(&self, keyword: &str) -> bool {
+        self.keywords.iter().any(|k| k.0 == keyword)
+    }
+
+    /// The parameter of a keyword this unit has, if any.
+    pub fn keyword_param(&self, keyword: &str) -> Option<i64> {
+        self.keywords.iter().find(|k| k.0 == keyword).and_then(|k| k.1)
+    }
+
+    /// The unit's keywords, as their sources gave them.
+    pub fn keywords(&self) -> &[KeywordRef] {
+        &self.keywords
     }
 
     pub fn is_player(&self) -> bool {

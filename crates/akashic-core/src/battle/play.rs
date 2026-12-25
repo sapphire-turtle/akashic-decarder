@@ -86,22 +86,22 @@ impl Battle {
         self.hand.retain(|c| *c != card);
         let mut events = vec![Event::CardPlayed { card, by: PLAYER_SIDE }];
         match def.kind {
-            CardKind::Creature { attack, hp, keywords, .. } => {
+            CardKind::Creature { attack, hp } => {
                 let row = row.expect("validated");
                 let id = self.alloc_unit_id();
                 let mut unit = Unit::new(id, PLAYER_SIDE, row, def.name, hp, attack, UnitSource::Creature(card));
-                unit.keywords = keywords;
+                unit.keywords = def.keywords.clone();
                 unit.summoning_sick = true;
                 self.units.push(unit);
                 events.push(Event::Summoned { unit: id, row });
             }
-            CardKind::Equipment { attack, hp, defense, keywords } => {
+            CardKind::Equipment { attack, hp, defense } => {
                 let target = target.expect("validated");
                 let unit = self.unit_mut(target).expect("validated");
                 unit.bonus_attack += attack;
                 unit.bonus_hp += hp;
                 unit.bonus_defense += defense;
-                unit.keywords.extend(keywords);
+                unit.keywords.extend(def.keywords.iter().cloned());
                 unit.equipment.push(card);
                 unit.hp = if hp > 0 { unit.hp + hp as u32 } else { unit.hp.min(unit.max_hp()) };
                 events.push(Event::Equipped { card, unit: target });

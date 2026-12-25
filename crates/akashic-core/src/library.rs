@@ -1,6 +1,12 @@
-use std::collections::HashMap;
+//! The card library: definitions from RON, behavior from Lua scripts.
 
-use crate::{CardDef, MonsterDef};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+
+use mlua::{Table, Value};
+
+use crate::script::ScriptEngine;
+use crate::{CardDef, CardKind, CardText, KeywordDef, KeywordRef, MonsterDef};
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum LoadError {
@@ -8,40 +14,191 @@ pub enum LoadError {
     Parse(String),
     #[error("duplicate id: {0}")]
     DuplicateId(String),
-    #[error("monster has no intents: {0}")]
+    #[error("monster has no intents and no next_intent: {0}")]
     EmptyIntents(String),
+    #[error("{owner}: unknown keyword {keyword}")]
+    UnknownKeyword { owner: String, keyword: String },
+    #[error("{owner}: keyword {keyword} has the wrong parameter")]
+    KeywordParam { owner: String, keyword: String },
+    #[error("missing script: {0}")]
+    MissingScript(String),
+    #[error("script without a definition: {0}")]
+    OrphanScript(String),
+    #[error("script {script}: {message}")]
+    Script { script: String, message: String },
+    #[error("{owner}: ability {ability} needs both a script and a text")]
+    AbilityText { owner: String, ability: String },
 }
 
-/// All card and monster definitions available to battles.
+/// The sources a library is built from. The engine reads no files: callers pass these in.
 #[derive(Clone, Debug, Default)]
+pub struct LibrarySources {
+    pub cards: String,
+    pub monsters: String,
+    pub keywords: String,
+    /// Lua sources keyed `"cards/<id>"`, `"monsters/<id>"` or `"keywords/<id>"`.
+    pub scripts: BTreeMap<String, String>,
+}
+
+pub(crate) const QUERIES: [&str; 9] = [
+    "can_attack",
+    "can_reach",
+    "can_activate",
+    "can_be_targeted",
+    "attack",
+    "defense",
+    "damage_dealt",
+    "damage_taken",
+    "upkeep",
+];
+pub(crate) const EVENTS: [&str; 8] =
+    ["on_play", "on_enter", "on_leave", "on_turn_start", "on_turn_end", "on_attacked", "on_damaged", "on_death"];
+pub(crate) const TARGETS: [&str; 5] = ["none", "ally_unit", "enemy_unit", "any_unit", "all_enemies"];
+
+/// Loaded scripts and the diagnostics their runtime errors leave.
+struct Scripts {
+    engine: ScriptEngine,
+    tables: HashMap<String, Table>,
+    sources: BTreeMap<String, String>,
+    diagnostics: Mutex<Vec<String>>,
+}
+
+/// All card, monster and keyword definitions available to battles.
+#[derive(Clone)]
 pub struct CardLibrary {
     cards: HashMap<String, CardDef>,
     monsters: HashMap<String, MonsterDef>,
+    keywords: HashMap<String, KeywordDef>,
+    scripts: Arc<Scripts>,
+}
+
+impl std::fmt::Debug for CardLibrary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CardLibrary")
+            .field("cards", &self.cards.len())
+            .field("monsters", &self.monsters.len())
+            .field("keywords", &self.keywords.len())
+            .field("scripts", &self.scripts.tables.len())
+            .finish()
+    }
+}
+
+/// Who owns a script, which decides the fields it may have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Owner {
+    Keyword,
+    Permanent,
+    OneShot,
+    Monster,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(src: &str) -> Result<Vec<T>, LoadError> {
+    ron::from_str(src).map_err(|e| LoadError::Parse(e.to_string()))
 }
 
 impl CardLibrary {
-    /// Parses RON lists of `CardDef` and `MonsterDef`.
-    pub fn from_ron(cards: &str, monsters: &str) -> Result<Self, LoadError> {
-        let cards: Vec<CardDef> = ron::from_str(cards).map_err(|e| LoadError::Parse(e.to_string()))?;
-        let monsters: Vec<MonsterDef> =
-            ron::from_str(monsters).map_err(|e| LoadError::Parse(e.to_string()))?;
-        let mut lib = CardLibrary::default();
-        for card in cards {
-            if lib.cards.contains_key(&card.id) {
+    /// Parses the definitions, loads and checks every script.
+    pub fn load(sources: &LibrarySources) -> Result<CardLibrary, LoadError> {
+        let mut cards = HashMap::new();
+        for card in parse::<CardDef>(&sources.cards)? {
+            if cards.contains_key(&card.id) {
                 return Err(LoadError::DuplicateId(card.id));
             }
-            lib.cards.insert(card.id.clone(), card);
+            cards.insert(card.id.clone(), card);
         }
-        for monster in monsters {
-            if lib.monsters.contains_key(&monster.id) {
+        let mut monsters = HashMap::new();
+        for monster in parse::<MonsterDef>(&sources.monsters)? {
+            if monsters.contains_key(&monster.id) {
                 return Err(LoadError::DuplicateId(monster.id));
             }
-            if monster.intents.is_empty() {
-                return Err(LoadError::EmptyIntents(monster.id));
-            }
-            lib.monsters.insert(monster.id.clone(), monster);
+            monsters.insert(monster.id.clone(), monster);
         }
-        Ok(lib)
+        let mut keywords = HashMap::new();
+        for keyword in parse::<KeywordDef>(&sources.keywords)? {
+            if keywords.contains_key(&keyword.id) {
+                return Err(LoadError::DuplicateId(keyword.id));
+            }
+            keywords.insert(keyword.id.clone(), keyword);
+        }
+
+        let check_keywords = |owner: &str, refs: &[KeywordRef]| -> Result<(), LoadError> {
+            for KeywordRef(id, param) in refs {
+                let def = keywords
+                    .get(id)
+                    .ok_or_else(|| LoadError::UnknownKeyword { owner: owner.into(), keyword: id.clone() })?;
+                if def.param.is_some() != param.is_some() {
+                    return Err(LoadError::KeywordParam { owner: owner.into(), keyword: id.clone() });
+                }
+            }
+            Ok(())
+        };
+        let mut card_ids: Vec<&String> = cards.keys().collect();
+        card_ids.sort();
+        for id in &card_ids {
+            check_keywords(id, &cards[*id].keywords)?;
+        }
+        let mut monster_ids: Vec<&String> = monsters.keys().collect();
+        monster_ids.sort();
+        for id in &monster_ids {
+            check_keywords(id, &monsters[*id].keywords)?;
+        }
+        let mut keyword_ids: Vec<&String> = keywords.keys().collect();
+        keyword_ids.sort();
+        for id in &keyword_ids {
+            let key = format!("keywords/{id}");
+            if !sources.scripts.contains_key(&key) {
+                return Err(LoadError::MissingScript(key));
+            }
+        }
+
+        let engine = ScriptEngine::new();
+        let mut tables = HashMap::new();
+        for (key, src) in &sources.scripts {
+            let (owner, text) = match key.split_once('/') {
+                Some(("cards", id)) => match cards.get(id) {
+                    Some(c) if c.kind.is_one_shot() => (Owner::OneShot, Some(&c.text)),
+                    Some(c) => (Owner::Permanent, Some(&c.text)),
+                    None => return Err(LoadError::OrphanScript(key.clone())),
+                },
+                Some(("monsters", id)) => match monsters.get(id) {
+                    Some(m) => (Owner::Monster, Some(&m.text)),
+                    None => return Err(LoadError::OrphanScript(key.clone())),
+                },
+                Some(("keywords", id)) if keywords.contains_key(id) => (Owner::Keyword, None),
+                _ => return Err(LoadError::OrphanScript(key.clone())),
+            };
+            let script_err = |message: String| LoadError::Script { script: key.clone(), message };
+            let table = engine.load(key, src).map_err(script_err)?;
+            let abilities = validate(&engine, owner, &table).map_err(script_err)?;
+            if let Some(text) = text {
+                check_ability_text(key, &abilities, text)?;
+            }
+            tables.insert(key.clone(), table);
+        }
+        // Owners without a script may not name abilities in their text.
+        for (prefix, texts) in [
+            ("cards", cards.values().map(|c| (&c.id, &c.text)).collect::<Vec<_>>()),
+            ("monsters", monsters.values().map(|m| (&m.id, &m.text)).collect::<Vec<_>>()),
+        ] {
+            let mut texts = texts;
+            texts.sort_by_key(|(id, _)| *id);
+            for (id, text) in texts {
+                let key = format!("{prefix}/{id}");
+                if !tables.contains_key(&key) {
+                    check_ability_text(&key, &[], text)?;
+                }
+            }
+        }
+        for id in &monster_ids {
+            let has_next = tables
+                .get(&format!("monsters/{id}"))
+                .is_some_and(|t| matches!(t.get::<Value>("next_intent"), Ok(Value::Function(_))));
+            if monsters[*id].intents.is_empty() && !has_next {
+                return Err(LoadError::EmptyIntents((*id).clone()));
+            }
+        }
+        let scripts = Scripts { engine, tables, sources: sources.scripts.clone(), diagnostics: Mutex::new(Vec::new()) };
+        Ok(CardLibrary { cards, monsters, keywords, scripts: Arc::new(scripts) })
     }
 
     pub fn card(&self, id: &str) -> Option<&CardDef> {
@@ -51,4 +208,122 @@ impl CardLibrary {
     pub fn monster(&self, id: &str) -> Option<&MonsterDef> {
         self.monsters.get(id)
     }
+
+    pub fn keyword(&self, id: &str) -> Option<&KeywordDef> {
+        self.keywords.get(id)
+    }
+
+    /// The raw Lua source of a script, comments included.
+    pub fn script_source(&self, key: &str) -> Option<&str> {
+        self.scripts.sources.get(key).map(String::as_str)
+    }
+
+    /// Runtime script errors seen so far, without duplicates, at most 100.
+    pub fn diagnostics(&self) -> Vec<String> {
+        self.scripts.diagnostics.lock().expect("diagnostics lock").clone()
+    }
+
+    #[allow(dead_code)] // Battle hooks report through this from a later commit on.
+    pub(crate) fn report(&self, message: String) {
+        let mut d = self.scripts.diagnostics.lock().expect("diagnostics lock");
+        if d.len() < 100 && !d.contains(&message) {
+            d.push(message);
+        }
+    }
+
+    #[allow(dead_code)] // Battle hooks read scripts from a later commit on.
+    pub(crate) fn script(&self, key: &str) -> Option<&Table> {
+        self.scripts.tables.get(key)
+    }
+
+    #[allow(dead_code)] // Battle hooks call scripts from a later commit on.
+    pub(crate) fn engine(&self) -> &ScriptEngine {
+        &self.scripts.engine
+    }
+}
+
+impl CardKind {
+    /// Consumables, alterations, phenomena and skills: cards whose script is `on_play`.
+    pub fn is_one_shot(&self) -> bool {
+        !matches!(self, CardKind::Creature { .. } | CardKind::Equipment { .. })
+    }
+}
+
+fn check_ability_text(key: &str, abilities: &[String], text: &CardText) -> Result<(), LoadError> {
+    let owner = key.split_once('/').map_or(key, |(_, id)| id);
+    for a in abilities {
+        if !text.abilities.contains_key(a) {
+            return Err(LoadError::AbilityText { owner: owner.into(), ability: a.clone() });
+        }
+    }
+    for a in text.abilities.keys() {
+        if !abilities.contains(a) {
+            return Err(LoadError::AbilityText { owner: owner.into(), ability: a.clone() });
+        }
+    }
+    Ok(())
+}
+
+fn expect_function(name: &str, v: &Value) -> Result<(), String> {
+    match v {
+        Value::Function(_) => Ok(()),
+        other => Err(format!("{name} must be a function, not a {}", other.type_name())),
+    }
+}
+
+fn expect_target(name: &str, v: &Value) -> Result<(), String> {
+    match v {
+        Value::String(s) if TARGETS.contains(&s.to_string_lossy().as_str()) => Ok(()),
+        _ => Err(format!("{name} must be one of {}", TARGETS.join(", "))),
+    }
+}
+
+/// Checks a script table's shape for its owner; returns its ability ids.
+fn validate(engine: &ScriptEngine, owner: Owner, table: &Table) -> Result<Vec<String>, String> {
+    let mut abilities = Vec::new();
+    for (name, value) in engine.fields(table)? {
+        let n = name.as_str();
+        let hook = QUERIES.contains(&n) || (EVENTS.contains(&n) && n != "on_play");
+        match (owner, n) {
+            (Owner::OneShot, "on_play" | "filter") => expect_function(n, &value)?,
+            (Owner::OneShot, "target") => expect_target(n, &value)?,
+            (Owner::Keyword | Owner::Permanent | Owner::Monster, _) if hook => expect_function(n, &value)?,
+            (Owner::Permanent | Owner::Monster, "abilities") => {
+                let Value::Table(t) = &value else { return Err("abilities must be a table".into()) };
+                for (id, ability) in engine.fields(t).map_err(|e| format!("abilities: {e}"))? {
+                    validate_ability(engine, &id, &ability)?;
+                    abilities.push(id);
+                }
+            }
+            (Owner::Monster, "next_intent") => expect_function(n, &value)?,
+            _ => return Err(format!("unknown or disallowed field '{n}'")),
+        }
+    }
+    Ok(abilities)
+}
+
+fn validate_ability(engine: &ScriptEngine, id: &str, ability: &Value) -> Result<(), String> {
+    let Value::Table(t) = ability else { return Err(format!("ability {id} must be a table")) };
+    let mut has_run = false;
+    for (name, value) in engine.fields(t).map_err(|e| format!("ability {id}: {e}"))? {
+        match name.as_str() {
+            "run" => {
+                expect_function("run", &value).map_err(|e| format!("ability {id}: {e}"))?;
+                has_run = true;
+            }
+            "filter" => expect_function("filter", &value).map_err(|e| format!("ability {id}: {e}"))?,
+            "target" => expect_target("target", &value).map_err(|e| format!("ability {id}: {e}"))?,
+            "cost" => {
+                let Value::Table(cost) = &value else { return Err(format!("ability {id}: cost must be a table")) };
+                for (k, v) in engine.fields(cost).map_err(|e| format!("ability {id}: cost: {e}"))? {
+                    match (k.as_str(), v) {
+                        ("energy", Value::Integer(n)) if n >= 0 => {}
+                        _ => return Err(format!("ability {id}: cost allows only energy = <integer >= 0>")),
+                    }
+                }
+            }
+            other => return Err(format!("ability {id}: unknown field '{other}'")),
+        }
+    }
+    if has_run { Ok(()) } else { Err(format!("ability {id} needs a run function")) }
 }

@@ -16,7 +16,7 @@ mod summary;
 mod table;
 
 pub use prompt::{SYSTEM_PROMPT, actions_text, describe_action, fence_game_data, turn_prompt};
-pub use setup::sample_battle;
+pub use setup::{load_library, sample_battle};
 pub use table::{CallRecord, Limits, Table, TableStats, ToolResult, ToolSpec, parse_unit, tool_specs};
 pub use driver::{BattleReport, BattleResult, NUDGE, play_battle};
 pub use player::{BoxFuture, DEFAULT_TIMEOUT, Player, PlayerError, RandomPlayer, ScriptedPlayer};
