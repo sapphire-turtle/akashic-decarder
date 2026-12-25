@@ -4,9 +4,31 @@
 
 use mlua::{UserData, UserDataMethods};
 
+use mlua::Value;
+
 use super::Battle;
-use super::hooks::HookOwner;
-use crate::{Row, UnitId};
+use super::hooks::{Hit, HookOwner};
+use crate::{Event, Row, UnitId};
+
+/// Largest amount a script may pass to the engine.
+pub(crate) const MAX_AMOUNT: i64 = 1_000_000;
+
+/// What a hook call produced besides its changes to the battle.
+#[derive(Debug, Default)]
+pub(crate) struct Output {
+    pub(crate) events: Vec<Event>,
+    pub(crate) hits: Vec<Hit>,
+}
+
+/// An integer amount from a script, within `lo..=hi`. Floats and other types are errors.
+pub(crate) fn amount(v: &Value, lo: i64, hi: i64) -> mlua::Result<i64> {
+    match v {
+        Value::Integer(n) if (lo..=hi).contains(n) => Ok(*n),
+        Value::Integer(n) => Err(mlua::Error::runtime(format!("amount {n} is outside {lo}..={hi}"))),
+        Value::Number(_) => Err(mlua::Error::runtime("amounts must be integers, not floats")),
+        other => Err(mlua::Error::runtime(format!("amounts must be integers, not a {}", other.type_name()))),
+    }
+}
 
 /// What a script call is allowed to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,8 +46,7 @@ pub(crate) enum Mode {
 
 enum Access<'a> {
     Read(&'a Battle),
-    #[allow(dead_code)] // Effects write from a later commit on.
-    Write(&'a mut Battle),
+    Write(&'a mut Battle, &'a mut Output),
 }
 
 /// The `ctx` userdata of one hook call.
@@ -44,10 +65,29 @@ impl<'a> Ctx<'a> {
         Ctx { access: Access::Read(battle), owner, self_unit, mode }
     }
 
+    pub(crate) fn write(
+        battle: &'a mut Battle,
+        out: &'a mut Output,
+        owner: HookOwner,
+        self_unit: UnitId,
+        mode: Mode,
+    ) -> Ctx<'a> {
+        Ctx { access: Access::Write(battle, out), owner, self_unit, mode }
+    }
+
     fn battle(&self) -> &Battle {
         match &self.access {
             Access::Read(b) => b,
-            Access::Write(b) => b,
+            Access::Write(b, _) => b,
+        }
+    }
+
+    /// The battle and the output, for a method that changes them.
+    #[allow(dead_code)] // Acting methods use it from the next commit on.
+    fn write_access(&mut self) -> mlua::Result<(&mut Battle, &mut Output)> {
+        match &mut self.access {
+            Access::Write(b, out) => Ok((b, out)),
+            Access::Read(_) => Err(mlua::Error::runtime("this call may not change the battle")),
         }
     }
 
@@ -108,6 +148,18 @@ impl UserData for Ctx<'_> {
         m.add_method("energy", |_, this, ()| Ok(this.battle().energy as i64));
         m.add_method("hand_size", |_, this, ()| Ok(this.battle().hand.len() as i64));
         m.add_method("turn", |_, this, ()| Ok(this.battle().turn as i64));
+        m.add_method_mut("add_hit", |_, this, (from, to, n): (i64, i64, Value)| {
+            if this.mode != Mode::Attack {
+                return Err(mlua::Error::runtime("add_hit is only allowed during attack resolution"));
+            }
+            let (from, to) = (this.unit(from)?, this.unit(to)?);
+            let amount = amount(&n, 0, MAX_AMOUNT)?;
+            let Access::Write(_, out) = &mut this.access else {
+                return Err(mlua::Error::runtime("add_hit needs attack resolution"));
+            };
+            out.hits.push(Hit { from, to, amount });
+            Ok(())
+        });
         m.add_method("get", |_, this, (unit, key): (i64, String)| {
             let id = this.unit(unit)?;
             Ok(this.battle().unit(id).expect("checked").memory.get(&key).copied().unwrap_or(0))

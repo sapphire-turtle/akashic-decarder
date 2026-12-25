@@ -1,7 +1,8 @@
 //! End of the player's turn, the monsters' turn, and the start of the next player turn.
 
+use super::hooks::Hit;
 use super::{Battle, Phase, Temporary, UnitSource};
-use crate::{AttackTargetRule, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, Token, UnitId};
+use crate::{AttackTargetRule, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, UnitId};
 
 impl Battle {
     /// Discard the hand, run the monsters' turn, then start the next player turn.
@@ -50,12 +51,12 @@ impl Battle {
             }
         }
 
-        let hits: Vec<(UnitId, UnitId, u32)> = intents
+        let hits: Vec<Hit> = intents
             .iter()
             .filter_map(|&(monster, intent)| {
-                let Intent::Attack { .. } = intent else { return None };
+                let Intent::Attack { damage } = intent else { return None };
                 let target = self.monster_target(monster)?;
-                Some((monster, target, self.intent_damage(monster)?))
+                Some(Hit { from: monster, to: target, amount: self.attack_from(monster, damage as i64) })
             })
             .collect();
         if !hits.is_empty() {
@@ -64,16 +65,13 @@ impl Battle {
         events
     }
 
-    /// Damage the monster's telegraphed attack will deal before defense: the intent's damage
-    /// plus the monster's Attack tokens. `None` if its next intent is not an attack.
+    /// The telegraphed number of the monster's attack: the intent's damage through its
+    /// `attack` layers (tokens included), then `damage_dealt` with no target, before the
+    /// target's defense. `None` if its next intent is not an attack.
     pub fn intent_damage(&self, monster: UnitId) -> Option<u32> {
         let Intent::Attack { damage } = *self.intent(monster)? else { return None };
-        let bonus: i64 = self
-            .unit(monster)?
-            .tokens()
-            .map(|t| if let Token::Attack(n) = t { *n as i64 } else { 0 })
-            .sum();
-        Some((damage as i64 + bonus).max(0) as u32)
+        let amount = self.damage_dealt(monster, None, self.attack_from(monster, damage as i64));
+        Some(amount.clamp(0, u32::MAX as i64) as u32)
     }
 
     /// The target a monster's attack picks by its rule, or `None` if it cannot attack.

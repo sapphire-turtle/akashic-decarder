@@ -6,10 +6,21 @@
 
 use mlua::{MultiValue, Value};
 
-use super::ctx::{Ctx, Mode};
+use super::ctx::{Ctx, Mode, Output};
 use super::{Battle, Temporary, UnitSource};
 use crate::script::CallError;
-use crate::{CardKind, KeywordRef, Row, Token, UnitId};
+use crate::{CardKind, Event, KeywordRef, Row, Token, UnitId};
+
+/// Hook calls nest at most this deep; deeper triggers are skipped.
+pub(crate) const TRIGGER_DEPTH_LIMIT: u32 = 16;
+
+/// One hit of an attack batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Hit {
+    pub(crate) from: UnitId,
+    pub(crate) to: UnitId,
+    pub(crate) amount: i64,
+}
 
 /// Whose script a hook step runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -196,6 +207,66 @@ impl Battle {
         value
     }
 
+    /// Calls `hook` on every step owner of `unit` that defines it, in layer order. Each call
+    /// runs on its own: a script error rolls the battle back to just before that call.
+    pub(crate) fn dispatch(&mut self, unit: UnitId, hook: &str, args: &[Arg], mode: Mode) -> Vec<Event> {
+        self.dispatch_hits(unit, hook, args, mode).0
+    }
+
+    /// `dispatch`, also returning the hits scripts added with `ctx:add_hit`.
+    pub(crate) fn dispatch_hits(&mut self, unit: UnitId, hook: &str, args: &[Arg], mode: Mode) -> (Vec<Event>, Vec<Hit>) {
+        let mut events = Vec::new();
+        let mut hits = Vec::new();
+        let library = self.library.clone();
+        for step in self.steps(unit) {
+            let Step::Hook(owner) = step else { continue };
+            let key = owner.script_key();
+            let Some(table) = library.script(&key) else { continue };
+            let Ok(Value::Function(f)) = table.get::<Value>(hook) else { continue };
+            let name = format!("{key}.{hook}");
+            if self.hook_depth >= TRIGGER_DEPTH_LIMIT {
+                events.push(Event::TriggerSkipped { hook: name });
+                continue;
+            }
+            let engine = library.engine();
+            let built = (|| -> mlua::Result<MultiValue> {
+                let lua = engine.lua();
+                let mut all = vec![Value::Integer(unit.0 as i64)];
+                if let HookOwner::Keyword { param, .. } = &owner {
+                    all.push(param.map_or(Value::Nil, Value::Integer));
+                }
+                for a in args {
+                    all.push(a.to_value(lua)?);
+                }
+                Ok(MultiValue::from_vec(all))
+            })();
+            let snapshot = self.clone();
+            self.hook_depth += 1;
+            let mut out = Output::default();
+            let result = match built {
+                Ok(all) => {
+                    let ctx = Ctx::write(self, &mut out, owner.clone(), unit, mode);
+                    engine.call_with::<_, _, ()>(&f, ctx, all)
+                }
+                Err(e) => Err(CallError::Script(e.to_string())),
+            };
+            self.hook_depth -= 1;
+            match result {
+                Ok(()) => {
+                    events.append(&mut out.events);
+                    hits.append(&mut out.hits);
+                }
+                // Until faults end the battle, a memory fault rolls back like a script error.
+                Err(CallError::Script(message) | CallError::Fault(message)) => {
+                    *self = snapshot;
+                    library.report(format!("{name}: {message}"));
+                    events.push(Event::ScriptError { hook: name, message });
+                }
+            }
+        }
+        (events, hits)
+    }
+
     fn fold_int(&self, unit: UnitId, query: &str, args: &[Arg], base: i64) -> i64 {
         match self.fold(unit, query, args, QueryValue::Int(base)) {
             QueryValue::Int(n) => n,
@@ -250,13 +321,11 @@ impl Battle {
     }
 
     /// Damage `source` deals before the target's own layers; `target` is `None` for a preview.
-    #[allow(dead_code)] // Attack resolution uses it from the next commit on.
     pub(crate) fn damage_dealt(&self, source: UnitId, target: Option<UnitId>, amount: i64) -> i64 {
         self.fold_int(source, "damage_dealt", &[Arg::opt_unit(target)], amount)
     }
 
     /// Damage the target takes. Base: the amount minus its defense, at least 0.
-    #[allow(dead_code)] // Attack resolution uses it from the next commit on.
     pub(crate) fn damage_taken(&self, target: UnitId, source: UnitId, amount: i64) -> i64 {
         let base = amount.saturating_sub(self.defense(target) as i64).max(0);
         self.fold_int(target, "damage_taken", &[Arg::unit(source)], base)

@@ -200,7 +200,10 @@ fn classify(e: mlua::Error) -> CallError {
             _ => false,
         }
     }
-    if is_memory(&e) { CallError::Fault(e.to_string()) } else { CallError::Script(e.to_string()) }
+    // Keep the message, not Lua's stack traceback.
+    let text = e.to_string();
+    let message = text.split("\nstack traceback:").next().unwrap_or(&text).to_string();
+    if is_memory(&e) { CallError::Fault(message) } else { CallError::Script(message) }
 }
 
 #[cfg(test)]

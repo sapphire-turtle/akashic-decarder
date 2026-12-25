@@ -87,6 +87,8 @@ pub struct Battle {
     pub(crate) energy: u32,
     pub(crate) turn: u32,
     pub(crate) phase: Phase,
+    /// How many hook calls are running inside each other.
+    pub(crate) hook_depth: u32,
 }
 
 impl Battle {
@@ -121,6 +123,7 @@ impl Battle {
             energy: 0,
             turn: 1,
             phase: Phase::PlayerTurn,
+            hook_depth: 0,
             library,
         };
         for id in &setup.enemies {
