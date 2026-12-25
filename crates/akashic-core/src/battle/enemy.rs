@@ -5,12 +5,17 @@ use super::{Battle, Phase, Temporary, UnitSource};
 use crate::{AttackTargetRule, ENEMY_SIDE, Event, Intent, IntentTarget, PLAYER_SIDE, UnitId};
 
 impl Battle {
-    /// Discard the hand, run the monsters' turn, then start the next player turn.
-    /// Stops as soon as the battle is decided.
+    /// The player side's `on_turn_end` and status countdown, discard the hand, run the
+    /// monsters' turn, then start the next player turn. Stops as soon as the battle is decided.
     pub(crate) fn end_player_turn(&mut self) -> Vec<Event> {
+        let mut events = self.dispatch_side(PLAYER_SIDE, "on_turn_end");
+        if self.phase != Phase::PlayerTurn {
+            return events;
+        }
+        events.extend(self.count_down_statuses(PLAYER_SIDE));
         let discarded = std::mem::take(&mut self.hand);
         self.discard.extend(&discarded);
-        let mut events = vec![Event::HandDiscarded(discarded)];
+        events.push(Event::HandDiscarded(discarded));
 
         events.extend(self.monster_turn());
         if self.phase != Phase::PlayerTurn {
@@ -21,6 +26,7 @@ impl Battle {
         self.turn += 1;
         for u in self.units.iter_mut().filter(|u| u.side == PLAYER_SIDE) {
             u.summoning_sick = false;
+            u.tapped = false;
         }
         events.extend(self.start_player_turn());
         events
@@ -30,9 +36,16 @@ impl Battle {
         self.units.iter().filter(|u| u.side == ENEMY_SIDE).map(|u| u.id).collect()
     }
 
-    /// Token intents apply first (in id order), then all attack intents resolve as one batch.
+    /// The enemy side's `on_turn_start`; token intents (in id order); all attack intents as
+    /// one batch; `on_turn_end`; then enemy statuses count down.
     fn monster_turn(&mut self) -> Vec<Event> {
-        let mut events = Vec::new();
+        for u in self.units.iter_mut().filter(|u| u.side == ENEMY_SIDE) {
+            u.tapped = false;
+        }
+        let mut events = self.dispatch_side(ENEMY_SIDE, "on_turn_start");
+        if self.phase != Phase::PlayerTurn {
+            return events;
+        }
         let monsters = self.monster_ids();
         let intents: Vec<(UnitId, Intent)> =
             monsters.iter().filter_map(|&m| self.intent(m).map(|i| (m, *i))).collect();
@@ -62,6 +75,14 @@ impl Battle {
         if !hits.is_empty() {
             events.extend(self.resolve_attacks(hits));
         }
+        if self.phase != Phase::PlayerTurn {
+            return events;
+        }
+        events.extend(self.dispatch_side(ENEMY_SIDE, "on_turn_end"));
+        if self.phase != Phase::PlayerTurn {
+            return events;
+        }
+        events.extend(self.count_down_statuses(ENEMY_SIDE));
         events
     }
 

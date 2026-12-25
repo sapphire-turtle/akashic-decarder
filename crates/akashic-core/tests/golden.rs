@@ -79,6 +79,8 @@ fn project(event: &Event) -> Option<String> {
         }
         Event::UpkeepPaid(n) => format!("upkeep {n}"),
         Event::BattleEnded(outcome) => format!("ended {outcome:?}"),
+        Event::StatusAdded { unit, keyword } => format!("status U{} +{keyword}", unit.0),
+        Event::StatusRemoved { unit, keyword } => format!("status U{} -{keyword}", unit.0),
         Event::ScriptError { hook, message } => format!("SCRIPT ERROR {hook}: {message}"),
         Event::TriggerSkipped { hook } => format!("SKIPPED {hook}"),
     })

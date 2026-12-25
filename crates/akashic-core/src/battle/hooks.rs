@@ -7,7 +7,7 @@
 use mlua::{MultiValue, Value};
 
 use super::ctx::{Ctx, Mode, Output};
-use super::{Battle, Temporary, UnitSource};
+use super::{Battle, Status, Temporary, UnitSource};
 use crate::script::CallError;
 use crate::{CardKind, Event, KeywordRef, Row, Token, UnitId};
 
@@ -140,6 +140,9 @@ impl Battle {
             match t {
                 Temporary::Token(Token::Attack(n)) => steps.push(Step::Bonus { attack: *n as i64, defense: 0 }),
                 Temporary::Token(Token::Defense(n)) => steps.push(Step::Bonus { attack: 0, defense: *n as i64 }),
+                Temporary::Status(s) => {
+                    steps.push(Step::Hook(HookOwner::Keyword { id: s.keyword.clone(), param: s.param }))
+                }
             }
         }
         let is_later_keyword = |later: &[Step], id: &str| {
@@ -296,6 +299,42 @@ impl Battle {
                 None
             }
         }
+    }
+
+    /// Calls `hook` on every unit of `side`, in id order, then removes the dead.
+    pub(crate) fn dispatch_side(&mut self, side: crate::SideId, hook: &str) -> Vec<Event> {
+        let ids: Vec<UnitId> = self.units.iter().filter(|u| u.side == side).map(|u| u.id).collect();
+        let mut events = Vec::new();
+        for id in ids {
+            if self.unit(id).is_some() {
+                events.extend(self.dispatch(id, hook, &[], Mode::Act));
+            }
+        }
+        events.extend(self.finish_batch());
+        events
+    }
+
+    /// Statuses of `side` with a duration lose a turn; those at 0 are removed.
+    pub(crate) fn count_down_statuses(&mut self, side: crate::SideId) -> Vec<Event> {
+        let mut events = Vec::new();
+        for u in self.units.iter_mut().filter(|u| u.side == side) {
+            let mut expired = Vec::new();
+            for t in &mut u.temporaries {
+                if let Temporary::Status(s) = t
+                    && let Some(turns) = &mut s.turns
+                {
+                    *turns = turns.saturating_sub(1);
+                    if *turns == 0 {
+                        expired.push(s.keyword.clone());
+                    }
+                }
+            }
+            u.temporaries.retain(|t| !matches!(t, Temporary::Status(Status { turns: Some(0), .. })));
+            for keyword in expired {
+                events.push(Event::StatusRemoved { unit: u.id, keyword });
+            }
+        }
+        events
     }
 
     /// Damage from a script effect: `damage_dealt` of the source, then `damage_taken` of the

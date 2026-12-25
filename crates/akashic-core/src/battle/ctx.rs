@@ -6,7 +6,7 @@ use mlua::{UserData, UserDataMethods, Value};
 use rand::RngExt;
 
 use super::hooks::{Hit, HookOwner};
-use super::{Battle, Temporary};
+use super::{Battle, Status, Temporary};
 use crate::{Event, Row, Token, UnitId};
 
 /// Largest amount a script may pass to the engine.
@@ -226,6 +226,59 @@ impl UserData for Ctx<'_> {
             let (b, out) = this.act("add_token")?;
             b.unit_mut(target).expect("checked").temporaries.push(Temporary::Token(token));
             out.events.push(Event::TokenAdded { unit: target, token });
+            Ok(())
+        });
+        m.add_method_mut("add_status", |_, this, (unit, keyword, n, opts): (i64, String, Value, Value)| {
+            let target = this.unit(unit)?;
+            let def = this
+                .battle()
+                .library
+                .keyword(&keyword)
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown keyword \"{keyword}\"")))?;
+            let param = match (&def.param, &n) {
+                (None, Value::Nil) => None,
+                (Some(_), Value::Integer(_)) => Some(amount(&n, -MAX_AMOUNT, MAX_AMOUNT)?),
+                (Some(_), _) => return Err(mlua::Error::runtime(format!("keyword \"{keyword}\" needs an integer parameter"))),
+                (None, _) => return Err(mlua::Error::runtime(format!("keyword \"{keyword}\" takes no parameter"))),
+            };
+            let turns = match opts {
+                Value::Nil => None,
+                Value::Table(t) => {
+                    let mut turns = None;
+                    for pair in t.pairs::<Value, Value>() {
+                        let (k, v) = pair?;
+                        match k {
+                            Value::String(s) if s.to_string_lossy() == "turns" => {
+                                turns = Some(amount(&v, 1, MAX_AMOUNT)? as u32);
+                            }
+                            other => {
+                                return Err(mlua::Error::runtime(format!(
+                                    "add_status options allow only turns, not {}",
+                                    other.to_string().unwrap_or_default()
+                                )));
+                            }
+                        }
+                    }
+                    turns
+                }
+                other => return Err(mlua::Error::runtime(format!("add_status options must be a table, not a {}", other.type_name()))),
+            };
+            let (b, out) = this.act("add_status")?;
+            let u = b.unit_mut(target).expect("checked");
+            u.temporaries.retain(|t| !matches!(t, Temporary::Status(s) if s.keyword == keyword));
+            u.temporaries.push(Temporary::Status(Status { keyword: keyword.clone(), param, turns }));
+            out.events.push(Event::StatusAdded { unit: target, keyword });
+            Ok(())
+        });
+        m.add_method_mut("remove_status", |_, this, (unit, keyword): (i64, String)| {
+            let target = this.unit(unit)?;
+            let (b, out) = this.act("remove_status")?;
+            let u = b.unit_mut(target).expect("checked");
+            let before = u.temporaries.len();
+            u.temporaries.retain(|t| !matches!(t, Temporary::Status(s) if s.keyword == keyword));
+            if u.temporaries.len() != before {
+                out.events.push(Event::StatusRemoved { unit: target, keyword });
+            }
             Ok(())
         });
         m.add_method_mut("draw", |_, this, n: Value| {

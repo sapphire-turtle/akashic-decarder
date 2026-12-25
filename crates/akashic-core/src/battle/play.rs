@@ -98,6 +98,8 @@ impl Battle {
                 unit.summoning_sick = true;
                 self.units.push(unit);
                 events.push(Event::Summoned { unit: id, row });
+                events.extend(self.dispatch(id, "on_enter", &[], Mode::Act));
+                events.extend(self.finish_batch());
             }
             CardKind::Equipment { attack, hp, defense } => {
                 let target = target.expect("validated");
@@ -107,6 +109,15 @@ impl Battle {
                 unit.equipment.push(card);
                 unit.hp = if hp > 0 { unit.hp + hp as u32 } else { unit.hp.min(unit.max_hp()) };
                 events.push(Event::Equipped { card, unit: target });
+                // Only the new equipment's own hooks see it enter, with the wearer as `self`.
+                let mut owners = vec![HookOwner::Card(def.id.clone())];
+                owners.extend(
+                    def.keywords.iter().map(|k| HookOwner::Keyword { id: k.0.clone(), param: k.1 }),
+                );
+                for owner in owners {
+                    events.extend(self.call_hook(&owner, target, "on_enter", &[], Mode::Act).0);
+                }
+                events.extend(self.finish_batch());
             }
             CardKind::Consumable => {
                 self.stock.push(card);
@@ -165,12 +176,27 @@ impl Battle {
     /// Removes dead units (cards go to the discard) and ends the battle if it is decided.
     /// A dead player means defeat, even if the last enemy died in the same batch.
     pub(crate) fn finish_batch(&mut self) -> Vec<Event> {
+        // Units at 0 HP die in id order; their `on_death` and `on_leave` run while they are still
+        // on the field, and may kill more, which die in the next round of the loop.
         let mut events = Vec::new();
-        let dead: Vec<Unit> = self.units.iter().filter(|u| u.hp == 0).cloned().collect();
-        self.units.retain(|u| u.hp > 0);
+        let mut processed: Vec<UnitId> = Vec::new();
+        loop {
+            let dying: Vec<UnitId> =
+                self.units.iter().filter(|u| u.hp == 0 && !processed.contains(&u.id)).map(|u| u.id).collect();
+            if dying.is_empty() {
+                break;
+            }
+            for id in dying {
+                events.push(Event::Died { unit: id });
+                processed.push(id);
+                events.extend(self.dispatch(id, "on_death", &[], Mode::Act));
+                events.extend(self.dispatch(id, "on_leave", &[], Mode::Act));
+            }
+        }
+        let dead: Vec<Unit> = self.units.iter().filter(|u| processed.contains(&u.id)).cloned().collect();
+        self.units.retain(|u| !processed.contains(&u.id));
         let mut player_died = false;
         for unit in dead {
-            events.push(Event::Died { unit: unit.id });
             match unit.source {
                 UnitSource::Player => {
                     player_died = true;

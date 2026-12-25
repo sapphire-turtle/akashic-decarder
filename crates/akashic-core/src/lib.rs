@@ -18,7 +18,7 @@ pub use data::{
 };
 pub use ids::{CardInstanceId, ENEMY_SIDE, PLAYER_SIDE, Row, SideId, UnitId};
 pub use library::{CardLibrary, LibrarySources, LoadError};
-pub use battle::{Action, ActionError, AttackDecl, Battle, BattleSetup, Outcome, Phase, PlayerSetup, SetupError, Temporary, Unit, UnitSource};
+pub use battle::{Action, ActionError, AttackDecl, Battle, BattleSetup, Outcome, Phase, PlayerSetup, SetupError, Status, Temporary, Unit, UnitSource};
 pub use event::Event;
 pub use script::strip_comments;
 pub use text::render_text;

@@ -8,10 +8,19 @@ pub enum UnitSource {
     Monster(String),
 }
 
+/// A keyword put on a unit by an effect, for `turns` of its side's turns or for good.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub keyword: String,
+    pub param: Option<i64>,
+    pub turns: Option<u32>,
+}
+
 /// Something applied to a unit for a while: layer 4 of its hooks, in the order applied.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Temporary {
     Token(Token),
+    Status(Status),
 }
 
 /// A participant on the field.
@@ -58,8 +67,9 @@ impl Unit {
 
     /// Attack and Defense tokens on the unit, in the order they were added.
     pub fn tokens(&self) -> impl Iterator<Item = &Token> {
-        self.temporaries.iter().map(|t| match t {
-            Temporary::Token(token) => token,
+        self.temporaries.iter().filter_map(|t| match t {
+            Temporary::Token(token) => Some(token),
+            Temporary::Status(_) => None,
         })
     }
 

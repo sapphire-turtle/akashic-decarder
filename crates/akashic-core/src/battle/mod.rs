@@ -17,7 +17,7 @@ use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 
 pub use action::{Action, ActionError, AttackDecl};
-pub use unit::{Temporary, Unit, UnitSource};
+pub use unit::{Status, Temporary, Unit, UnitSource};
 
 use crate::{
     CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row,
@@ -149,6 +149,11 @@ impl Battle {
         if battle.shuffle_deck {
             battle.deck.shuffle(&mut battle.rng);
         }
+        let monsters: Vec<UnitId> = battle.units.iter().filter(|u| u.side == ENEMY_SIDE).map(|u| u.id).collect();
+        for m in monsters {
+            battle.dispatch(m, "on_enter", &[], ctx::Mode::Act);
+        }
+        battle.finish_batch();
         battle.start_player_turn();
         Ok(battle)
     }
@@ -165,6 +170,7 @@ impl Battle {
             events.push(Event::UpkeepPaid(upkeep));
         }
         events.extend(self.draw_to_hand_size());
+        events.extend(self.dispatch_side(PLAYER_SIDE, "on_turn_start"));
         events
     }
 

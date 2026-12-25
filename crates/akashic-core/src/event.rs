@@ -21,6 +21,8 @@ pub enum Event {
     HandDiscarded(Vec<CardInstanceId>),
     UpkeepPaid(u32),
     BattleEnded(Outcome),
+    StatusAdded { unit: UnitId, keyword: String },
+    StatusRemoved { unit: UnitId, keyword: String },
     /// A script failed; what it did was rolled back. `hook` is `"<script>.<hook>"`.
     ScriptError { hook: String, message: String },
     /// A hook was not run because triggers nested too deep.
