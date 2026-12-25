@@ -6,6 +6,9 @@
 
 mod bytecode;
 mod sandbox;
+mod strip;
+
+pub use strip::strip_comments;
 
 use std::cell::Cell;
 
