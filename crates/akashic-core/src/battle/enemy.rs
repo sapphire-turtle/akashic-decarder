@@ -161,7 +161,7 @@ impl Battle {
                 let name = format!("{key}.next_intent");
                 let (mut events, _, value) = self.call_function_with::<Value>(&owner, monster, &f, &name, &[], Mode::Choose);
                 let intent = match value.map(|v| self.parse_intent(monster, &id, &v)) {
-                    Some(Ok(intent)) => Some(intent),
+                    Some(Ok(intent)) => intent,
                     Some(Err(message)) => {
                         self.library.report(format!("{name}: {message}"));
                         events.push(Event::ScriptError { hook: name, message });
@@ -191,7 +191,9 @@ impl Battle {
 
     /// Reads a `next_intent` result: `{attack = n}`, `{token = "attack"|"defense", amount = n,
     /// to = "self"|"all_allies"}` or `{ability = id, target = unit_or_nil}`.
-    fn parse_intent(&self, monster: UnitId, id: &str, value: &Value) -> Result<Intent, String> {
+    /// `Ok(None)` when the target is valid data but cannot be targeted now (its
+    /// `can_be_targeted` or the ability's `filter` says no): the monster idles without an error.
+    fn parse_intent(&self, monster: UnitId, id: &str, value: &Value) -> Result<Option<Intent>, String> {
         let Value::Table(t) = value else {
             return Err(format!("next_intent returned a {}, expected a table", value.type_name()));
         };
@@ -214,7 +216,7 @@ impl Battle {
         };
         if get("attack").is_some() {
             allow(&["attack"])?;
-            return Ok(Intent::Attack { damage: int("attack", 0)? as u32 });
+            return Ok(Some(Intent::Attack { damage: int("attack", 0)? as u32 }));
         }
         if get("token").is_some() {
             allow(&["token", "amount", "to"])?;
@@ -228,7 +230,7 @@ impl Battle {
                 "all_allies" => IntentTarget::AllAllies,
                 other => return Err(format!("to must be \"self\" or \"all_allies\", not \"{other}\"")),
             };
-            return Ok(Intent::AddToken { token, to });
+            return Ok(Some(Intent::AddToken { token, to }));
         }
         if get("ability").is_some() {
             allow(&["ability", "target"])?;
@@ -250,14 +252,21 @@ impl Battle {
             if needs != target.is_some() || self.target_on_side(kind, target, side).is_err() {
                 return Err(format!("ability \"{ability}\" cannot target {target:?}"));
             }
-            return Ok(Intent::Ability { ability, target });
+            if let Some(t) = target
+                && !self.ability_may_target(monster, None, &ability, t)
+            {
+                return Ok(None);
+            }
+            return Ok(Some(Intent::Ability { ability, target }));
         }
         Err("intent needs attack, token or ability".into())
     }
 
     /// An ability intent: runs the ability (no cost, no tap) unless its target is gone.
     fn run_monster_ability(&mut self, monster: UnitId, ability: &str, target: Option<UnitId>) -> Vec<Event> {
-        if self.unit(monster).is_none() || target.is_some_and(|t| self.unit(t).is_none()) {
+        if self.unit(monster).is_none()
+            || target.is_some_and(|t| self.unit(t).is_none() || !self.ability_may_target(monster, None, ability, t))
+        {
             return Vec::new();
         }
         let UnitSource::Monster(id) = self.unit(monster).expect("present").source.clone() else { return Vec::new() };

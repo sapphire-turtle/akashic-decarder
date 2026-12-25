@@ -44,15 +44,34 @@ const TICK: u32 = 1_000;
 struct BudgetGuard;
 
 impl BudgetGuard {
-    fn enter() -> BudgetGuard {
+    fn enter(lua: &Lua) -> BudgetGuard {
         DEPTH.with(|d| {
             if d.get() == 0 {
                 TICKS.with(|t| t.set(0));
+                // Reinstalling the hook also restarts Lua's own instruction count, so no call
+                // inherits progress toward a tick from earlier calls: the budget is the same
+                // whatever ran before.
+                install_budget_hook(lua);
             }
             d.set(d.get() + 1);
         });
         BudgetGuard
     }
+}
+
+fn install_budget_hook(lua: &Lua) {
+    lua.set_hook(HookTriggers::new().every_nth_instruction(TICK), |_, _| {
+        let ticks = TICKS.with(|t| {
+            t.set(t.get() + 1);
+            t.get()
+        });
+        if ticks > INSTRUCTION_BUDGET / TICK {
+            Err(mlua::Error::runtime("instruction budget exceeded"))
+        } else {
+            Ok(VmState::Continue)
+        }
+    })
+    .expect("the instruction hook installs");
 }
 
 impl Drop for BudgetGuard {
@@ -101,18 +120,7 @@ impl ScriptEngine {
             Ok((getupvalue, globals))
         };
         let (getupvalue, globals) = setup().expect("the script sandbox builds");
-        lua.set_hook(HookTriggers::new().every_nth_instruction(TICK), |_, _| {
-            let ticks = TICKS.with(|t| {
-                t.set(t.get() + 1);
-                t.get()
-            });
-            if ticks > INSTRUCTION_BUDGET / TICK {
-                Err(mlua::Error::runtime("instruction budget exceeded"))
-            } else {
-                Ok(VmState::Continue)
-            }
-        })
-        .expect("the instruction hook installs");
+        install_budget_hook(&lua);
         lua.set_memory_limit(MEMORY_LIMIT).expect("the memory limit applies");
         ScriptEngine { lua, getupvalue, globals }
     }
@@ -145,7 +153,7 @@ impl ScriptEngine {
 
     /// Budgeted call. The budget resets only at the outermost call on this thread.
     pub(crate) fn call<A: IntoLuaMulti, R: FromLuaMulti>(&self, f: &Function, args: A) -> Result<R, CallError> {
-        let _guard = BudgetGuard::enter();
+        let _guard = BudgetGuard::enter(&self.lua);
         f.call(args).map_err(classify)
     }
 
@@ -157,7 +165,7 @@ impl ScriptEngine {
         ctx: T,
         args: A,
     ) -> Result<R, CallError> {
-        let _guard = BudgetGuard::enter();
+        let _guard = BudgetGuard::enter(&self.lua);
         self.lua
             .scope(|scope| {
                 let ctx = scope.create_userdata(ctx)?;

@@ -178,6 +178,10 @@ impl Battle {
     /// Folds a rule query through the unit's layers. Bonuses count for `attack` and `defense`.
     /// A hook that errors or returns the wrong type keeps the value and leaves a diagnostic.
     fn fold(&self, unit: UnitId, query: &str, args: &[Arg], mut value: QueryValue) -> QueryValue {
+        let Some(_depth) = QueryGuard::enter() else {
+            self.library.report(format!("{query}: rule queries nested too deeply"));
+            return value;
+        };
         for step in self.steps(unit) {
             let owner = match step {
                 Step::Bonus { attack, defense } => {
@@ -194,7 +198,14 @@ impl Battle {
             };
             let key = owner.script_key();
             let Some(table) = self.library.script(&key) else { continue };
-            let Ok(Value::Function(f)) = table.get::<Value>(query) else { continue };
+            let f = match table.get::<Value>(query) {
+                Ok(Value::Function(f)) => f,
+                Ok(_) => continue,
+                Err(e) => {
+                    self.library.report(format!("{key}.{query}: {e}"));
+                    continue;
+                }
+            };
             let engine = self.library.engine();
             let last = match value {
                 QueryValue::Int(n) => Value::Integer(n),
@@ -303,16 +314,21 @@ impl Battle {
         self.hook_depth -= 1;
         match result {
             Ok(r) => (out.events, out.hits, Some(r)),
-            Err(CallError::Script(message)) => {
+            Err(error) => {
+                // A fault recorded inside this call (by a nested hook or query) is not part
+                // of the state rolled back: it still ends the battle.
+                let inner = self.fault.get().cloned();
                 *self = snapshot;
-                library.report(format!("{name}: {message}"));
-                (vec![Event::ScriptError { hook: name, message }], Vec::new(), None)
-            }
-            Err(CallError::Fault(message)) => {
-                *self = snapshot;
+                let (CallError::Script(message) | CallError::Fault(message)) = &error;
                 library.report(format!("{name}: {message}"));
                 let mut events = vec![Event::ScriptError { hook: name, message: message.clone() }];
-                events.extend(self.record_fault(message));
+                let fault = match error {
+                    CallError::Fault(message) => Some(message),
+                    CallError::Script(_) => inner,
+                };
+                if let Some(fault) = fault {
+                    events.extend(self.record_fault(fault));
+                }
                 (events, Vec::new(), None)
             }
         }
@@ -321,6 +337,10 @@ impl Battle {
     /// Asks a read-only question of one owner's function `name` (a `filter`, say) and returns
     /// its boolean answer. An error or a non-boolean answer is `None`, with a diagnostic.
     pub(crate) fn ask(&self, owner: &HookOwner, f: &mlua::Function, name: &str, unit: UnitId, args: &[Arg]) -> Option<bool> {
+        let Some(_depth) = QueryGuard::enter() else {
+            self.library.report(format!("{}.{name}: rule queries nested too deeply", owner.script_key()));
+            return None;
+        };
         let engine = self.library.engine();
         let result = match hook_args(engine.lua(), owner, unit, args, None) {
             Ok(all) => engine.call_with::<_, _, Value>(f, Ctx::read(self, owner.clone(), unit, Mode::Query), all),
@@ -466,5 +486,33 @@ impl Battle {
 
     pub(crate) fn upkeep_of(&self, unit: UnitId) -> u32 {
         clamp_u32(self.fold_int(unit, "upkeep", &[], 0))
+    }
+}
+
+/// How deeply rule queries (folds and asks) nest on this thread: a query hook may ask
+/// another query, and one that asks itself would otherwise recurse until the stack runs out.
+const QUERY_DEPTH_LIMIT: u32 = 16;
+
+thread_local! {
+    static QUERY_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+struct QueryGuard;
+
+impl QueryGuard {
+    fn enter() -> Option<QueryGuard> {
+        QUERY_DEPTH.with(|d| {
+            if d.get() >= QUERY_DEPTH_LIMIT {
+                return None;
+            }
+            d.set(d.get() + 1);
+            Some(QueryGuard)
+        })
+    }
+}
+
+impl Drop for QueryGuard {
+    fn drop(&mut self) {
+        QUERY_DEPTH.with(|d| d.set(d.get() - 1));
     }
 }

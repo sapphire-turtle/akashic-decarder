@@ -10,6 +10,10 @@ use super::{Battle, Status, Temporary};
 use crate::{Event, Row, Token, UnitId};
 
 /// Largest amount a script may pass to the engine.
+/// Longest key `ctx:set` accepts, in bytes.
+const MAX_MEMORY_KEY: usize = 64;
+/// Most keys one script may keep for one unit.
+const MAX_MEMORY_ENTRIES: usize = 64;
 pub(crate) const MAX_AMOUNT: i64 = 1_000_000;
 
 /// What a hook call produced besides its changes to the battle.
@@ -109,6 +113,10 @@ impl<'a> Ctx<'a> {
             return Err(self.forbidden(name));
         }
         match &mut self.access {
+            // A fault ends the battle: nothing more may change it, so the calling hook unwinds.
+            Access::Write(b, _) if b.fault.get().is_some() => {
+                Err(mlua::Error::runtime("the battle ended with a script fault"))
+            }
             Access::Write(b, out) => Ok((b, out)),
             Access::Read(_) => Err(mlua::Error::runtime(format!("ctx:{name} may not change the battle here"))),
         }
@@ -181,8 +189,17 @@ impl UserData for Ctx<'_> {
         m.add_method_mut("set", |_, this, (unit, key, value): (i64, String, Value)| {
             let id = this.unit(unit)?;
             let value = amount(&value, i64::MIN, i64::MAX)?;
+            if key.len() > MAX_MEMORY_KEY {
+                return Err(mlua::Error::runtime(format!("memory keys are at most {MAX_MEMORY_KEY} bytes")));
+            }
             let key = this.memory_key(id, key);
             let (b, _) = this.writable("set", &NOT_QUERY)?;
+            let entries = b.memory.keys().filter(|k| k.0 == key.0 && k.1 == key.1).count();
+            if !b.memory.contains_key(&key) && entries >= MAX_MEMORY_ENTRIES {
+                return Err(mlua::Error::runtime(format!(
+                    "a script keeps at most {MAX_MEMORY_ENTRIES} memory entries per unit"
+                )));
+            }
             b.memory.insert(key, value);
             Ok(())
         });

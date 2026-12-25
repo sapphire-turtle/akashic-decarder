@@ -78,7 +78,7 @@ impl Battle {
 
     /// The ability's target passes its `filter` and the target's `can_be_targeted`, with the
     /// unit as source and the ability's card or monster id.
-    fn ability_may_target(&self, unit: UnitId, source: Option<CardInstanceId>, ability: &str, target: UnitId) -> bool {
+    pub(crate) fn ability_may_target(&self, unit: UnitId, source: Option<CardInstanceId>, ability: &str, target: UnitId) -> bool {
         let Some(owner) = self.ability_owner(unit, source) else { return false };
         if let Some(f) = self.ability_function(&owner, ability, "filter")
             && self.ask(&owner, &f, &format!("abilities.{ability}.filter"), unit, &[Arg::unit(target)]) != Some(true)

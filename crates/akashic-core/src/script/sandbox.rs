@@ -35,6 +35,32 @@ pub(super) fn build_globals(lua: &Lua, getmetatable: &Function, getupvalue: &Fun
     }
     globals.raw_set("utf8", utf8)?;
     globals.raw_set("pairs", lua.create_function(sorted_pairs)?)?;
+    // `error` and `assert` with a table or function value would print its address in the
+    // message; such values become "<table>" and the like.
+    let guard: Table = lua
+        .load(
+            r#"local raw_error, type = ...
+            local function plain(v)
+                local t = type(v)
+                if t == "string" or t == "number" or t == "nil" or t == "boolean" then return v end
+                return "<" .. t .. ">"
+            end
+            local function error(v, level)
+                if type(v) ~= "string" then return raw_error(plain(v), 0) end
+                if level == 0 then return raw_error(v, 0) end
+                return raw_error(v, (level or 1) + 1)
+            end
+            local function assert(v, message, ...)
+                if v then return v, message, ... end
+                if message == nil then message = "assertion failed!" end
+                return raw_error(plain(message), 0)
+            end
+            return { error = error, assert = assert }"#,
+        )
+        .set_name("=sandbox")
+        .call((g.raw_get::<Function>("error")?, g.raw_get::<Function>("type")?))?;
+    globals.raw_set("error", guard.raw_get::<Function>("error")?)?;
+    globals.raw_set("assert", guard.raw_get::<Function>("assert")?)?;
     let tostring: Function = g.raw_get("tostring")?;
     globals.raw_set(
         "tostring",
