@@ -1,17 +1,30 @@
 //! The card phase: playing cards from hand and using stocked consumables.
 
+use super::ctx::Mode;
+use super::hooks::{Arg, HookOwner};
 use super::{Battle, Outcome, Phase, Unit, UnitSource};
 use crate::{
-    Action, ActionError, CardInstanceId, CardKind, ENEMY_SIDE, Effect, Event, PLAYER_SIDE, Row,
-    SideId, TargetKind, UnitId,
+    Action, ActionError, CardInstanceId, CardKind, ENEMY_SIDE, Event, PLAYER_SIDE, Row, SideId,
+    TargetKind, UnitId,
 };
 
 impl Battle {
     /// Applies an action. On error nothing changes.
     pub fn apply(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
-        if matches!(self.phase, Phase::Finished(_)) {
+        if matches!(self.phase(), Phase::Finished(_)) {
             return Err(ActionError::BattleOver);
         }
+        let result = self.apply_action(action);
+        match (result, self.settle_fault()) {
+            (Ok(mut events), Some(end)) => {
+                events.push(end);
+                Ok(events)
+            }
+            (result, _) => result,
+        }
+    }
+
+    fn apply_action(&mut self, action: Action) -> Result<Vec<Event>, ActionError> {
         match action {
             Action::PlayCard { card, row, target } => {
                 self.validate_play(card, row, target)?;
@@ -19,13 +32,18 @@ impl Battle {
             }
             Action::UseStocked { slot, target } => {
                 let card = *self.stock.get(slot).ok_or(ActionError::EmptyStockSlot)?;
-                let (kind, _) = self
-                    .card_def(card)
-                    .kind
-                    .effects()
-                    .expect("stock holds consumables");
-                self.validate_target(kind, target)?;
+                let kind = self.library.card_target(&self.card_def(card).id);
+                self.validate_target(kind, target, card)?;
                 Ok(self.use_stocked(slot, target))
+            }
+            Action::Activate {
+                unit,
+                source,
+                ability,
+                target,
+            } => {
+                self.validate_activation(unit, source, &ability, target)?;
+                Ok(self.activate(unit, source, &ability, target))
             }
             Action::DeclareAttacks(decls) => {
                 self.validate_attacks(&decls)?;
@@ -55,35 +73,50 @@ impl Battle {
                 }
                 Ok(())
             }
-            CardKind::Equipment { .. } => self.validate_target(TargetKind::AllyUnit, target),
-            CardKind::Consumable { .. } => {
+            CardKind::Equipment { .. } => self.validate_target(TargetKind::AllyUnit, target, card),
+            CardKind::Consumable => {
                 if self.stock.len() >= self.config.stock_slots {
                     return Err(ActionError::StockFull);
                 }
                 Ok(())
             }
-            kind => {
-                let (target_kind, _) = kind.effects().expect("one-shots have effects");
-                self.validate_target(target_kind, target)
-            }
+            _ => self.validate_target(self.library.card_target(&def.id), target, card),
         }
     }
 
-    /// Checks `target` against a card's target kind, from the player's side. Rows are ignored.
+    /// Checks `target` against a card's target kind, from the player's side, and asks the
+    /// target's `can_be_targeted` with the player as source. Rows are ignored.
     pub(crate) fn validate_target(
         &self,
         kind: TargetKind,
         target: Option<UnitId>,
+        card: CardInstanceId,
     ) -> Result<(), ActionError> {
-        let wanted: fn(SideId) -> bool = match kind {
-            TargetKind::None | TargetKind::AllEnemies => return Ok(()),
-            TargetKind::AllyUnit => |s| s == PLAYER_SIDE,
-            TargetKind::EnemyUnit => |s| s != PLAYER_SIDE,
-            TargetKind::AnyUnit => |_| true,
+        match self.target_on_side(kind, target, PLAYER_SIDE)? {
+            Some(t) if !self.card_may_target(card, t) => Err(ActionError::InvalidTarget),
+            _ => Ok(()),
+        }
+    }
+
+    /// Checks `target` against a target kind, relative to `side`. Rows are ignored. Returns the
+    /// target if the kind takes one.
+    pub(crate) fn target_on_side(
+        &self,
+        kind: TargetKind,
+        target: Option<UnitId>,
+        side: SideId,
+    ) -> Result<Option<UnitId>, ActionError> {
+        let wanted = |s: SideId| match kind {
+            TargetKind::AllyUnit => s == side,
+            TargetKind::EnemyUnit => s != side,
+            _ => true,
         };
+        if matches!(kind, TargetKind::None | TargetKind::AllEnemies) {
+            return Ok(None);
+        }
         let target = target.ok_or(ActionError::TargetRequired)?;
         match self.unit(target) {
-            Some(u) if wanted(u.side) => Ok(()),
+            Some(u) if wanted(u.side) => Ok(Some(target)),
             _ => Err(ActionError::InvalidTarget),
         }
     }
@@ -102,12 +135,7 @@ impl Battle {
             by: PLAYER_SIDE,
         }];
         match def.kind {
-            CardKind::Creature {
-                attack,
-                hp,
-                keywords,
-                ..
-            } => {
+            CardKind::Creature { attack, hp } => {
                 let row = row.expect("validated");
                 let id = self.alloc_unit_id();
                 let mut unit = Unit::new(
@@ -119,23 +147,21 @@ impl Battle {
                     attack,
                     UnitSource::Creature(card),
                 );
-                unit.keywords = keywords;
                 unit.summoning_sick = true;
                 self.units.push(unit);
                 events.push(Event::Summoned { unit: id, row });
+                events.extend(self.dispatch(id, "on_enter", &[], Mode::Act));
+                events.extend(self.finish_batch());
             }
             CardKind::Equipment {
                 attack,
                 hp,
                 defense,
-                keywords,
             } => {
                 let target = target.expect("validated");
                 let unit = self.unit_mut(target).expect("validated");
-                unit.bonus_attack += attack;
+                let _ = (attack, defense); // Layer bonuses, read from the card by `steps`.
                 unit.bonus_hp += hp;
-                unit.bonus_defense += defense;
-                unit.keywords.extend(keywords);
                 unit.equipment.push(card);
                 unit.hp = if hp > 0 {
                     unit.hp + hp as u32
@@ -143,18 +169,26 @@ impl Battle {
                     unit.hp.min(unit.max_hp())
                 };
                 events.push(Event::Equipped { card, unit: target });
+                // Only the new equipment's own hooks see it enter, with the wearer as `self`.
+                let mut owners = vec![HookOwner::Card(def.id.clone())];
+                owners.extend(def.keywords.iter().map(|k| HookOwner::Keyword {
+                    id: k.0.clone(),
+                    param: k.1,
+                }));
+                for owner in owners {
+                    events.extend(self.call_hook(&owner, target, "on_enter", &[], Mode::Act).0);
+                }
+                events.extend(self.finish_batch());
             }
-            CardKind::Consumable { .. } => {
+            CardKind::Consumable => {
                 self.stock.push(card);
                 events.push(Event::Stocked {
                     card,
                     slot: self.stock.len() - 1,
                 });
             }
-            kind => {
-                let (target_kind, effects) = kind.effects().expect("one-shots have effects");
-                let effects = effects.to_vec();
-                events.extend(self.apply_effects(target_kind, target, &effects));
+            _ => {
+                events.extend(self.on_play(card, target));
                 self.discard.push(card);
                 events.extend(self.finish_batch());
             }
@@ -164,80 +198,49 @@ impl Battle {
 
     fn use_stocked(&mut self, slot: usize, target: Option<UnitId>) -> Vec<Event> {
         let card = self.stock.remove(slot);
-        let (target_kind, effects) = self.card_def(card).kind.effects().expect("consumable");
-        let effects = effects.to_vec();
         let mut events = vec![Event::CardPlayed {
             card,
             by: PLAYER_SIDE,
         }];
-        events.extend(self.apply_effects(target_kind, target, &effects));
+        events.extend(self.on_play(card, target));
         self.discard.push(card);
         events.extend(self.finish_batch());
         events
     }
 
-    fn apply_effects(
-        &mut self,
-        kind: TargetKind,
-        target: Option<UnitId>,
-        effects: &[Effect],
-    ) -> Vec<Event> {
-        let targets: Vec<UnitId> = match kind {
-            TargetKind::None => vec![self.player_id()],
-            TargetKind::AllEnemies => self
-                .units
-                .iter()
-                .filter(|u| u.side == ENEMY_SIDE)
-                .map(|u| u.id)
-                .collect(),
-            _ => vec![target.expect("validated")],
-        };
-        let mut events = Vec::new();
-        for effect in effects {
-            match *effect {
-                Effect::Damage(n) => {
-                    for &t in &targets {
-                        events.extend(self.deal_damage(t, n));
-                    }
-                }
-                Effect::Heal(n) => {
-                    for &t in &targets {
-                        events.extend(self.heal(t, n));
-                    }
-                }
-                Effect::HealPlayer(n) => events.extend(self.heal(self.player_id(), n)),
-                Effect::AddToken(token) => {
-                    for &t in &targets {
-                        if let Some(u) = self.unit_mut(t) {
-                            u.tokens.push(token);
-                            events.push(Event::TokenAdded { unit: t, token });
-                        }
-                    }
-                }
-                Effect::Draw(n) => events.extend(self.draw(n as usize)),
-                Effect::GainEnergy(n) => {
-                    self.energy += n;
-                    events.push(Event::EnergyGained(n));
-                }
-            }
+    /// The card script's `on_play(ctx, player, target)`, as an effect cast by the player.
+    fn on_play(&mut self, card: CardInstanceId, target: Option<UnitId>) -> Vec<Event> {
+        let owner = HookOwner::Card(self.card_def(card).id.clone());
+        let player = self.player_id();
+        self.call_hook(
+            &owner,
+            player,
+            "on_play",
+            &[Arg::opt_unit(target)],
+            Mode::Act,
+        )
+        .0
+    }
+
+    /// The target passes the card script's `filter` (if any) and its own `can_be_targeted`,
+    /// with the player as source.
+    fn card_may_target(&self, card: CardInstanceId, target: UnitId) -> bool {
+        let id = &self.card_def(card).id;
+        let owner = HookOwner::Card(id.clone());
+        let player = self.player_id();
+        let filter = self
+            .library
+            .script(&owner.script_key())
+            .and_then(|t| t.get::<Option<mlua::Function>>("filter").ok().flatten());
+        if let Some(f) = filter
+            && self.ask(&owner, &f, "filter", player, &[Arg::unit(target)]) != Some(true)
+        {
+            return false;
         }
-        events
+        self.can_be_targeted(target, player, Some(id))
     }
 
-    /// Deals damage reduced by the target's defense. Dead units stay until `finish_batch`.
-    pub(crate) fn deal_damage(&mut self, target: UnitId, amount: u32) -> Vec<Event> {
-        let Some(unit) = self.unit_mut(target) else {
-            return Vec::new();
-        };
-        let dealt = amount.saturating_sub(unit.defense()).min(unit.hp);
-        unit.hp -= dealt;
-        vec![Event::Damaged {
-            unit: target,
-            amount: dealt,
-        }]
-    }
-
-    fn heal(&mut self, target: UnitId, amount: u32) -> Vec<Event> {
+    pub(crate) fn heal(&mut self, target: UnitId, amount: u32) -> Vec<Event> {
         let Some(unit) = self.unit_mut(target) else {
             return Vec::new();
         };
@@ -255,12 +258,36 @@ impl Battle {
     /// Removes dead units (cards go to the discard) and ends the battle if it is decided.
     /// A dead player means defeat, even if the last enemy died in the same batch.
     pub(crate) fn finish_batch(&mut self) -> Vec<Event> {
+        // Units at 0 HP die in id order; their `on_death` and `on_leave` run while they are still
+        // on the field, and may kill more, which die in the next round of the loop.
         let mut events = Vec::new();
-        let dead: Vec<Unit> = self.units.iter().filter(|u| u.hp == 0).cloned().collect();
-        self.units.retain(|u| u.hp > 0);
+        let mut processed: Vec<UnitId> = Vec::new();
+        loop {
+            let dying: Vec<UnitId> = self
+                .units
+                .iter()
+                .filter(|u| u.hp == 0 && !processed.contains(&u.id))
+                .map(|u| u.id)
+                .collect();
+            if dying.is_empty() {
+                break;
+            }
+            for id in dying {
+                events.push(Event::Died { unit: id });
+                processed.push(id);
+                events.extend(self.dispatch(id, "on_death", &[], Mode::Act));
+                events.extend(self.dispatch(id, "on_leave", &[], Mode::Act));
+            }
+        }
+        let dead: Vec<Unit> = self
+            .units
+            .iter()
+            .filter(|u| processed.contains(&u.id))
+            .cloned()
+            .collect();
+        self.units.retain(|u| !processed.contains(&u.id));
         let mut player_died = false;
         for unit in dead {
-            events.push(Event::Died { unit: unit.id });
             match unit.source {
                 UnitSource::Player => {
                     player_died = true;
@@ -282,7 +309,9 @@ impl Battle {
         } else {
             None
         };
-        if let Some(outcome) = outcome {
+        if let Some(outcome) = outcome
+            && self.phase == Phase::PlayerTurn
+        {
             self.phase = Phase::Finished(outcome);
             events.push(Event::BattleEnded(outcome));
         }

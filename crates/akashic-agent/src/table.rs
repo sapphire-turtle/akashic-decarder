@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use akashic_core::{Action, AttackDecl, Battle, Phase, UnitId, render_text};
+use akashic_core::{
+    Action, AttackDecl, Battle, Phase, UnitId, card_info, keyword_info, render_text,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -80,6 +82,26 @@ pub fn tool_specs() -> Vec<ToolSpec> {
                     "reason": {"type": "string", "description": "One short sentence: why these attacks."}
                 },
                 "required": ["attacks", "reason"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "get_card",
+            description: "Show a card's full definition: stats, keywords and its Lua script. 'card' is a unit (U3), a card in your hand (C2), a stocked card (S0) or a card id.",
+            parameters: json!({
+                "type": "object",
+                "properties": {"card": {"type": "string", "description": "U<n>, C<n>, S<n> or a card id."}},
+                "required": ["card"],
+                "additionalProperties": false
+            }),
+        },
+        ToolSpec {
+            name: "get_keyword",
+            description: "Show a keyword's definition: its parameter and its Lua script.",
+            parameters: json!({
+                "type": "object",
+                "properties": {"keyword": {"type": "string", "description": "The keyword id, e.g. ranged."}},
+                "required": ["keyword"],
                 "additionalProperties": false
             }),
         },
@@ -209,6 +231,11 @@ impl Table {
     }
 
     /// Set when the battle's call cap was exceeded.
+    /// The engine fault that ended the battle, if one did.
+    pub fn fault(&self) -> Option<String> {
+        self.lock().battle.fault().map(str::to_string)
+    }
+
     pub fn aborted(&self) -> Option<String> {
         self.lock().aborted.clone()
     }
@@ -327,6 +354,20 @@ impl State {
     fn run(&mut self, tool: &str, args: &Value) -> Result<String, String> {
         match tool {
             "get_board" => Ok(self.board()),
+            "get_card" => {
+                let card = args
+                    .get("card")
+                    .and_then(Value::as_str)
+                    .ok_or("'card' must be a string such as U3, C2 or ember")?;
+                card_info(&self.battle, card).map(|t| fence_game_data(&t))
+            }
+            "get_keyword" => {
+                let keyword = args
+                    .get("keyword")
+                    .and_then(Value::as_str)
+                    .ok_or("'keyword' must be a keyword id")?;
+                keyword_info(self.battle.library(), keyword).map(|t| fence_game_data(&t))
+            }
             "take_action" => {
                 let index = args
                     .get("action")

@@ -66,7 +66,7 @@ fn turtle_cycles_intents() {
         })
     );
     end_turn(&mut b);
-    assert_eq!(b.unit(UnitId(1)).unwrap().defense(), 1);
+    assert_eq!(b.defense(UnitId(1)), 1);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::Attack { damage: 4 }));
     end_turn(&mut b);
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 26);

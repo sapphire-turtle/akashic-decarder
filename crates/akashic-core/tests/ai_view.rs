@@ -84,7 +84,8 @@ fn render_shows_state_but_not_flavor() {
         r#"(id: "spark", name: "Spark", cost: 1,"#,
         r#"(id: "spark", name: "Spark", cost: 1, flavor: Some("SECRET-FLAVOR"),"#,
     );
-    let lib = Arc::new(CardLibrary::from_ron(&cards, common::MONSTERS).unwrap());
+    let lib =
+        Arc::new(CardLibrary::load(&common::sources(&cards, common::MONSTERS, "", &[])).unwrap());
     let b = Battle::new(lib, common::setup(&["spark"; 5], &["goblin"])).unwrap();
     let t = render_text(&b);
     for s in [
@@ -92,7 +93,7 @@ fn render_shows_state_but_not_flavor() {
         "[U1] goblin HP 3/3",
         "intent: attack 3",
         "[C0] Spark (cost 1)",
-        "damage 3",
+        "target enemy unit",
     ] {
         assert!(t.contains(s), "missing {s:?} in\n{t}");
     }

@@ -16,7 +16,7 @@ use akashic_agent::{
     OpenAiPlayer, Player, RandomPlayer, Summary, describe_action, parse_unit, play_battle,
     sample_battle,
 };
-use akashic_core::{Action, AttackDecl, Phase, render_text};
+use akashic_core::{Action, AttackDecl, Phase, render_human};
 
 const USAGE: &str = "usage:
   akashic-cli [--seed N] [--data DIR]
@@ -244,7 +244,7 @@ fn human(args: &Args) {
     let mut lines = stdin.lock().lines();
     let mut out = io::stdout();
     loop {
-        let _ = writeln!(out, "\n{}", render_text(&battle));
+        let _ = writeln!(out, "\n{}", render_human(&battle));
         if let Phase::Finished(outcome) = battle.phase() {
             let _ = writeln!(out, "Result: {outcome:?}");
             return;

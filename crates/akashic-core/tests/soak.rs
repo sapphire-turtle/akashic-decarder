@@ -1,5 +1,7 @@
 //! Random agents play many battles with the sample data; rules invariants must always hold.
 
+mod common;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -10,8 +12,6 @@ use akashic_core::{
 use rand::{RngExt, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
-const CARDS: &str = include_str!("../../../data/cards.ron");
-const MONSTERS: &str = include_str!("../../../data/monsters.ron");
 const DECK: [&str; 10] = [
     "ember",
     "ember",
@@ -63,7 +63,7 @@ fn check_invariants(b: &Battle) {
 
 #[test]
 fn random_agents_never_break_invariants() {
-    let lib = Arc::new(CardLibrary::from_ron(CARDS, MONSTERS).expect("sample data parses"));
+    let lib = Arc::new(CardLibrary::load(&common::data_sources()).expect("sample data loads"));
     let (mut victories, mut defeats) = (0, 0);
     for seed in 0..200u64 {
         let setup = BattleSetup {
@@ -98,6 +98,7 @@ fn random_agents_never_break_invariants() {
         match b.phase() {
             Phase::Finished(Outcome::Victory { .. }) => victories += 1,
             Phase::Finished(Outcome::Defeat) => defeats += 1,
+            Phase::Finished(Outcome::Fault) => panic!("seed {seed}: fault {:?}", b.fault()),
             Phase::PlayerTurn => {}
         }
     }
