@@ -17,6 +17,8 @@ pub const CARDS: &str = r#"[
     (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Defense(2))])),
     (id: "meditate", name: "Meditate", cost: 0, kind: Skill(target: None, effects: [GainEnergy(1), Draw(1)])),
     (id: "drain", name: "Drain", cost: 1, kind: Skill(target: EnemyUnit, effects: [Damage(2), HealPlayer(2)])),
+    (id: "vest", name: "Vest", cost: 1, kind: Equipment(hp: 2)),
+    (id: "mend", name: "Mend", cost: 1, kind: Skill(target: AllyUnit, effects: [Heal(2)])),
 ]"#;
 
 pub const MONSTERS: &str = r#"[
