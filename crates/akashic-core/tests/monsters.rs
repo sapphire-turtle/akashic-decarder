@@ -90,7 +90,7 @@ fn player_hp(b: &Battle) -> u32 {
 
 #[test]
 fn next_intent_replaces_the_list() {
-    let mut b = battle(&[], &["counter_mob"]);
+    let mut b = battle(&common::pad(&[]), &["counter_mob"]);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::Attack { damage: 2 }));
     end_turn(&mut b);
     assert_eq!(b.intent(UnitId(1)), Some(&Intent::Attack { damage: 3 }));
@@ -99,7 +99,7 @@ fn next_intent_replaces_the_list() {
 #[test]
 fn next_intent_random_is_deterministic() {
     let intents = || {
-        let mut b = battle(&[], &["dice_mob"]);
+        let mut b = battle(&common::pad(&[]), &["dice_mob"]);
         let mut seen = vec![b.intent(UnitId(1)).cloned()];
         for _ in 0..4 {
             end_turn(&mut b);
@@ -119,7 +119,7 @@ fn next_intent_random_is_deterministic() {
 
 #[test]
 fn monster_ability_intent_runs() {
-    let mut b = battle(&[], &["shaman"]);
+    let mut b = battle(&common::pad(&[]), &["shaman"]);
     assert_eq!(
         b.intent(UnitId(1)),
         Some(&Intent::Ability {
@@ -134,7 +134,7 @@ fn monster_ability_intent_runs() {
 
 #[test]
 fn ability_intent_shows_its_name() {
-    let b = battle(&[], &["shaman"]);
+    let b = battle(&common::pad(&[]), &["shaman"]);
     assert!(
         render_text(&b).contains("intent: Hex"),
         "{}",
@@ -144,7 +144,7 @@ fn ability_intent_shows_its_name() {
 
 #[test]
 fn dead_ability_target_is_skipped() {
-    let mut b = battle(&["frail"], &["shaman"]);
+    let mut b = battle(&common::pad(&["frail"]), &["shaman"]);
     let frail = common::play(&mut b, 0, Some(Row::Front), None).unwrap();
     let frail = frail
         .iter()
@@ -181,7 +181,7 @@ fn dead_ability_target_is_skipped() {
 
 #[test]
 fn strength_shows_in_the_telegraph() {
-    let mut b = battle(&[], &["strongman"]);
+    let mut b = battle(&common::pad(&[]), &["strongman"]);
     assert_eq!(b.intent_damage(UnitId(1)), Some(8));
     let lost = 8u32.saturating_sub(b.defense(b.player_id()));
     end_turn(&mut b);
@@ -190,7 +190,7 @@ fn strength_shows_in_the_telegraph() {
 
 #[test]
 fn invalid_intent_is_a_script_error() {
-    let mut b = battle(&[], &["broken_mob"]);
+    let mut b = battle(&common::pad(&[]), &["broken_mob"]);
     assert_eq!(b.intent(UnitId(1)), None);
     let events = end_turn(&mut b);
     assert!(events.iter().any(|e| matches!(e, Event::ScriptError { hook, .. } if hook == "monsters/broken_mob.next_intent")), "{events:?}");
@@ -204,7 +204,7 @@ fn invalid_intent_is_a_script_error() {
 
 #[test]
 fn memory_fault_ends_the_battle() {
-    let mut b = battle(&["hog"], &["goblin"]);
+    let mut b = battle(&common::pad(&["hog"]), &["goblin"]);
     let events = common::play(&mut b, 0, None, None).unwrap();
     assert!(
         events.contains(&Event::BattleEnded(Outcome::Fault)),

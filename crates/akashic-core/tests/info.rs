@@ -79,7 +79,11 @@ fn summon(b: &mut Battle, card: u32) -> UnitId {
 
 /// A board with the archer summoned and wearing the charm, and the bolt still in hand.
 fn full_board() -> (Battle, UnitId) {
-    let mut b = battle(&["secret_bolt", "secret_archer", "secret_charm"]);
+    let mut b = battle(&common::pad(&[
+        "secret_bolt",
+        "secret_archer",
+        "secret_charm",
+    ]));
     let archer = summon(&mut b, 1);
     common::play(&mut b, 2, None, Some(archer.0)).unwrap();
     (b, archer)
@@ -95,7 +99,7 @@ const SECRETS: [&str; 5] = [
 
 #[test]
 fn ai_board_shows_hand_scripts_without_comments() {
-    let b = battle(&["secret_bolt"]);
+    let b = battle(&common::pad(&["secret_bolt"]));
     let t = render_text(&b);
     assert!(
         t.contains("  [C0] Secret Bolt (cost 0) phenomenon, target enemy unit\n    script:\n"),
@@ -152,7 +156,7 @@ fn human_board_shows_text_not_scripts() {
 
 #[test]
 fn unit_line_shows_keywords_statuses_and_tapped() {
-    let mut b = battle(&["secret_archer", "secret_charm", "self_hex"]);
+    let mut b = battle(&common::pad(&["secret_archer", "secret_charm", "self_hex"]));
     let archer = summon(&mut b, 0);
     common::play(&mut b, 1, None, Some(archer.0)).unwrap();
     common::play(&mut b, 2, None, Some(archer.0)).unwrap();
@@ -213,7 +217,7 @@ fn card_info_for_unit_includes_equipment_scripts() {
 
 #[test]
 fn card_info_rejects_unknown() {
-    let b = battle(&["secret_bolt"]);
+    let b = battle(&common::pad(&["secret_bolt"]));
     assert_eq!(
         card_info(&b, "nope"),
         Err("no unit, card or card id 'nope'".to_string())
@@ -224,7 +228,7 @@ fn card_info_rejects_unknown() {
 
 #[test]
 fn keyword_info_shows_param_and_script() {
-    let b = battle(&[]);
+    let b = battle(&common::pad(&[]));
     let info = keyword_info(b.library(), "upkeep").unwrap();
     assert!(
         info.starts_with("Keyword: Upkeep (upkeep)\nParameter: n\nScript:\n"),

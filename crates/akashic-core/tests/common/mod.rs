@@ -127,11 +127,30 @@ pub fn sources(
     }
 }
 
+/// Pads `deck` with `spark` up to `hand_size`. `Battle::new` refuses a deck that cannot open a
+/// full hand, and most tests ask for a two- or three-card deck on purpose.
+pub fn pad<'a>(deck: &[&'a str]) -> Vec<&'a str> {
+    let mut deck: Vec<&str> = deck.to_vec();
+    while deck.len() < akashic_core::RulesConfig::default().hand_size {
+        deck.push("spark");
+    }
+    deck
+}
+
 pub fn library() -> Arc<CardLibrary> {
     Arc::new(CardLibrary::load(&sources(CARDS, MONSTERS, "", &[])).expect("test library loads"))
 }
 
 pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {
+    setup_with(deck, enemies, akashic_core::RulesConfig::default())
+}
+
+/// The same, with a custom rules config.
+pub fn setup_with(
+    deck: &[&str],
+    enemies: &[&str],
+    config: akashic_core::RulesConfig,
+) -> akashic_core::BattleSetup {
     akashic_core::BattleSetup {
         player: akashic_core::PlayerSetup {
             hp: 30,
@@ -141,7 +160,7 @@ pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {
         },
         deck: deck.iter().map(|s| s.to_string()).collect(),
         enemies: enemies.iter().map(|s| s.to_string()).collect(),
-        config: akashic_core::RulesConfig::default(),
+        config,
         seed: 1,
         shuffle_deck: false,
     }
