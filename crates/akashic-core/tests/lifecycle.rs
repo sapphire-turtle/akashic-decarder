@@ -20,9 +20,10 @@ const CARDS: &str = r#"
     (id: "weaken", name: "Weaken", cost: 0, kind: Phenomenon),
     (id: "envenom", name: "Envenom", cost: 0, kind: Phenomenon),
     (id: "cure", name: "Cure", cost: 0, kind: Phenomenon),
-    (id: "typo", name: "Typo", cost: 0, kind: Phenomenon),"#;
+    (id: "typo", name: "Typo", cost: 0, kind: Phenomenon),
+    (id: "tally", name: "Tally", cost: 0, kind: Creature(attack: 0, hp: 4)),"#;
 
-const SCRIPTS: [(&str, &str); 11] = [
+const SCRIPTS: [(&str, &str); 12] = [
     (
         "cards/spring",
         "return { on_enter = function(ctx, self) ctx:gain_energy(1) end }",
@@ -33,7 +34,7 @@ const SCRIPTS: [(&str, &str); 11] = [
     ),
     (
         "cards/martyr",
-        "return { on_death = function(ctx, self) for _, u in ipairs(ctx:enemies(self)) do ctx:damage(u, 99) end end }",
+        "return { on_death = function(ctx, self) for _, u in ipairs(ctx:enemies(self)) do ctx:damage(u, 99) end end, \n        on_leave = function(ctx, self) ctx:gain_energy(1) end }",
     ),
     (
         "cards/smite",
@@ -56,6 +57,10 @@ const SCRIPTS: [(&str, &str); 11] = [
     (
         "cards/typo",
         r#"return { target = "enemy_unit", on_play = function(ctx, self, target) ctx:add_status(target, "nope") end }"#,
+    ),
+    (
+        "cards/tally",
+        "return { on_turn_end = function(ctx, self) ctx:gain_energy(2) end }",
     ),
     (
         "keywords/regen",
@@ -212,5 +217,46 @@ fn unknown_status_keyword_is_a_script_error() {
             .iter()
             .any(|e| matches!(e, Event::ScriptError { .. })),
         "{events:?}"
+    );
+}
+
+/// `on_leave` runs while the dying unit is still on the field, after `on_death`,
+/// and before it is removed — so it sees the corpse, not the board without it.
+#[test]
+fn on_leave_runs_after_on_death_and_before_the_removal() {
+    let mut b = battle(&["martyr", "smite"], &["goblin"]);
+    common::play(&mut b, 0, Some(Row::Back), None).unwrap();
+    let energy_before = b.energy();
+    let events = common::play(&mut b, 1, None, Some(2)).unwrap();
+    let died = events
+        .iter()
+        .position(|e| matches!(e, Event::Died { unit } if *unit == UnitId(1)))
+        .expect("the martyr dies");
+    let hand_discarded = events
+        .iter()
+        .position(|e| matches!(e, Event::HandDiscarded(_)))
+        .unwrap_or(usize::MAX);
+    assert!(died < hand_discarded, "{events:?}");
+    assert_eq!(
+        b.energy(),
+        energy_before + 1,
+        "on_leave gained energy: {events:?}"
+    );
+    assert!(
+        b.unit(UnitId(1)).is_none(),
+        "the martyr is off the field once on_leave has run"
+    );
+}
+
+/// `on_turn_end` runs for the player side at the end of the player's turn, before
+/// the hand is discarded and the monsters act.
+#[test]
+fn on_turn_end_runs_for_the_player_side() {
+    let mut b = battle(&["tally"], &["goblin"]);
+    common::play(&mut b, 0, Some(Row::Back), None).unwrap();
+    let events = end_turn(&mut b);
+    assert!(
+        events.contains(&Event::EnergyGained(2)),
+        "on_turn_end ran for the summoned unit: {events:?}"
     );
 }

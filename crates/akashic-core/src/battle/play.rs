@@ -245,7 +245,12 @@ impl Battle {
             return Vec::new();
         };
         if unit.hp == 0 {
-            return Vec::new();
+            // A unit at 0 HP is already on its way to `finish_batch`; healing it here
+            // would only delay the death, so the call is a no-op and says so.
+            return vec![Event::ScriptError {
+                hook: "heal".into(),
+                message: format!("unit {} is at 0 HP and cannot be healed", target.0),
+            }];
         }
         let healed = amount.min(unit.max_hp().saturating_sub(unit.hp));
         unit.hp += healed;
