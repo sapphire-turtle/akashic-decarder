@@ -113,6 +113,10 @@ impl Battle {
                 return Err(SetupError::UnknownCard(id.clone()));
             }
         }
+        // The player unit itself occupies a row, so a row with no cap leaves it nowhere to stand.
+        if setup.config.row_cap(setup.player.row) == 0 {
+            return Err(SetupError::RowFull(setup.player.row));
+        }
         let mut player = Unit::new(
             UnitId(0),
             PLAYER_SIDE,

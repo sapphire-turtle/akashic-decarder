@@ -130,3 +130,30 @@ fn a_setup_row_fuller_than_its_cap_is_refused() {
     let err = Battle::new(common::library(), setup).unwrap_err();
     assert_eq!(err, SetupError::RowFull(Row::Front));
 }
+
+/// The player unit occupies a row too, so a zero cap on the player's own row is a full row.
+#[test]
+fn a_player_row_with_no_room_is_refused() {
+    let cfg = akashic_core::RulesConfig {
+        front_cap: 0,
+        ..Default::default()
+    };
+    let mut setup = common::setup_with(&["spark"; 6], &["goblin"], cfg);
+    setup.player.row = Row::Front;
+    setup.config.hand_size = 1;
+    let err = Battle::new(common::library(), setup).unwrap_err();
+    assert_eq!(err, SetupError::RowFull(Row::Front));
+}
+
+/// A cap that leaves room for the player is not a reason to refuse the battle.
+#[test]
+fn a_player_row_with_room_is_accepted() {
+    let cfg = akashic_core::RulesConfig {
+        front_cap: 1,
+        ..Default::default()
+    };
+    let mut setup = common::setup_with(&["spark"; 6], &["goblin"], cfg);
+    setup.player.row = Row::Front;
+    setup.config.hand_size = 1;
+    assert!(Battle::new(common::library(), setup).is_ok());
+}
