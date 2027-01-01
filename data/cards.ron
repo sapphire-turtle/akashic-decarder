@@ -1,0 +1,25 @@
+// Sample card set. Names and numbers are placeholders for balance tuning.
+// Licensed MIT OR Apache-2.0 like the code (see README).
+[
+    // Phenomena
+    (id: "ember", name: "Ember", cost: 1, kind: Phenomenon(target: EnemyUnit, effects: [Damage(4)])),
+    (id: "frost_wind", name: "Frost Wind", cost: 2, kind: Phenomenon(target: AllEnemies, effects: [Damage(2)])),
+    // Creatures
+    (id: "squire", name: "Squire", cost: 1, kind: Creature(attack: 2, hp: 3)),
+    (id: "golem", name: "Golem", cost: 2, kind: Creature(attack: 3, hp: 7)),
+    (id: "archer_scout", name: "Archer Scout", cost: 1, kind: Creature(attack: 1, hp: 2, keywords: [Ranged])),
+    (id: "thornback", name: "Thornback", cost: 2, kind: Creature(attack: 2, hp: 4, keywords: [Counter])),
+    (id: "elemental_lord", name: "Elemental Lord", cost: 3, kind: Creature(attack: 7, hp: 10, upkeep: 1)),
+    // Equipment
+    (id: "longbow", name: "Longbow", cost: 1, kind: Equipment(attack: 1, keywords: [Ranged])),
+    (id: "iron_shield", name: "Iron Shield", cost: 1, kind: Equipment(defense: 2)),
+    // Consumables
+    (id: "potion", name: "Potion", cost: 1, kind: Consumable(target: None, effects: [HealPlayer(6)])),
+    (id: "bomb", name: "Bomb", cost: 1, kind: Consumable(target: AllEnemies, effects: [Damage(3)])),
+    // Alterations
+    (id: "harden", name: "Harden", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Defense(2))])),
+    (id: "sharpen", name: "Sharpen", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Attack(2))])),
+    // Skills
+    (id: "focus", name: "Focus", cost: 0, kind: Skill(target: None, effects: [GainEnergy(1), Draw(1)])),
+    (id: "drain", name: "Drain", cost: 1, kind: Skill(target: EnemyUnit, effects: [Damage(3), HealPlayer(2)])),
+]

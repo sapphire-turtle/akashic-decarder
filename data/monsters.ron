@@ -1,0 +1,11 @@
+// Sample monsters. Licensed MIT OR Apache-2.0 like the code (see README).
+[
+    (id: "slime", name: "Slime", hp: 12, row: Front, target_rule: First,
+        intents: [Attack(damage: 6), Attack(damage: 4)]),
+    (id: "goblin", name: "Goblin", hp: 8, row: Front, target_rule: LowestHp,
+        intents: [Attack(damage: 4), Attack(damage: 4), AddToken(token: Attack(2), to: SelfUnit)]),
+    (id: "bandit_archer", name: "Bandit Archer", hp: 6, row: Back, keywords: [Ranged], target_rule: PreferPlayer,
+        intents: [Attack(damage: 3)]),
+    (id: "shell_beetle", name: "Shell Beetle", hp: 14, attack: 2, row: Front, keywords: [Counter], target_rule: First,
+        intents: [AddToken(token: Defense(1), to: SelfUnit), Attack(damage: 5)]),
+]

@@ -1,0 +1,258 @@
+//! The battle state machine.
+
+mod action;
+mod combat;
+mod enemy;
+mod play;
+mod unit;
+mod zones;
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use rand::SeedableRng;
+use rand::seq::SliceRandom;
+use rand_chacha::ChaCha8Rng;
+
+pub use action::{Action, ActionError, AttackDecl};
+pub use unit::{Unit, UnitSource};
+
+use crate::{
+    CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row, RulesConfig,
+    UnitId,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerSetup {
+    pub hp: u32,
+    pub max_hp: u32,
+    pub attack: u32,
+    pub row: Row,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BattleSetup {
+    pub player: PlayerSetup,
+    /// Card ids; `CardInstanceId(i)` is the i-th entry.
+    pub deck: Vec<String>,
+    /// Monster ids, placed in their rows in this order.
+    pub enemies: Vec<String>,
+    pub config: RulesConfig,
+    pub seed: u64,
+    /// When false, the deck is drawn in list order (first entry first). For tests.
+    pub shuffle_deck: bool,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum SetupError {
+    #[error("unknown card: {0}")]
+    UnknownCard(String),
+    #[error("unknown monster: {0}")]
+    UnknownMonster(String),
+    #[error("too many units in the {0:?} row")]
+    RowFull(Row),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Victory { player_hp: u32 },
+    Defeat,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    PlayerTurn,
+    Finished(Outcome),
+}
+
+/// One battle: the player's side against monsters.
+#[derive(Clone, Debug)]
+pub struct Battle {
+    pub(crate) library: Arc<CardLibrary>,
+    pub(crate) config: RulesConfig,
+    pub(crate) rng: ChaCha8Rng,
+    pub(crate) shuffle_deck: bool,
+    /// Card id of each card instance, indexed by `CardInstanceId`.
+    pub(crate) cards: Vec<String>,
+    /// Top of the deck is the last element.
+    pub(crate) deck: Vec<CardInstanceId>,
+    pub(crate) hand: Vec<CardInstanceId>,
+    pub(crate) discard: Vec<CardInstanceId>,
+    pub(crate) stock: Vec<CardInstanceId>,
+    /// Living units, ordered by id.
+    pub(crate) units: Vec<Unit>,
+    pub(crate) next_unit_id: u32,
+    pub(crate) energy: u32,
+    pub(crate) turn: u32,
+    pub(crate) phase: Phase,
+}
+
+impl Battle {
+    pub fn new(library: Arc<CardLibrary>, setup: BattleSetup) -> Result<Battle, SetupError> {
+        for id in &setup.deck {
+            if library.card(id).is_none() {
+                return Err(SetupError::UnknownCard(id.clone()));
+            }
+        }
+        let mut player = Unit::new(
+            UnitId(0),
+            PLAYER_SIDE,
+            setup.player.row,
+            "player".to_string(),
+            setup.player.hp.min(setup.player.max_hp),
+            setup.player.attack,
+            UnitSource::Player,
+        );
+        player.base_max_hp = setup.player.max_hp;
+
+        let mut battle = Battle {
+            config: setup.config,
+            rng: ChaCha8Rng::seed_from_u64(setup.seed),
+            shuffle_deck: setup.shuffle_deck,
+            cards: setup.deck.clone(),
+            deck: (0..setup.deck.len() as u32)
+                .rev()
+                .map(CardInstanceId)
+                .collect(),
+            hand: Vec::new(),
+            discard: Vec::new(),
+            stock: Vec::new(),
+            units: vec![player],
+            next_unit_id: 1,
+            energy: 0,
+            turn: 1,
+            phase: Phase::PlayerTurn,
+            library,
+        };
+        for id in &setup.enemies {
+            let def = battle
+                .library
+                .monster(id)
+                .ok_or_else(|| SetupError::UnknownMonster(id.clone()))?
+                .clone();
+            if battle.row_count(ENEMY_SIDE, def.row) >= battle.config.row_cap(def.row) {
+                return Err(SetupError::RowFull(def.row));
+            }
+            let mut unit = Unit::new(
+                battle.alloc_unit_id(),
+                ENEMY_SIDE,
+                def.row,
+                def.name.clone(),
+                def.hp,
+                def.attack,
+                UnitSource::Monster(def.id.clone()),
+            );
+            unit.keywords = def.keywords.clone();
+            unit.intent_index = Some(0);
+            battle.units.push(unit);
+        }
+        if battle.shuffle_deck {
+            battle.deck.shuffle(&mut battle.rng);
+        }
+        battle.start_player_turn();
+        Ok(battle)
+    }
+
+    /// Start of the player's turn: refill energy, pay upkeep, draw up to hand size.
+    /// Upkeep that cannot be fully paid takes all remaining energy.
+    pub(crate) fn start_player_turn(&mut self) -> Vec<Event> {
+        let mut events = vec![Event::TurnStarted { turn: self.turn }];
+        self.energy = self.config.max_energy;
+        events.push(Event::EnergySet(self.energy));
+        let upkeep = self.upkeep().min(self.energy);
+        if upkeep > 0 {
+            self.energy -= upkeep;
+            events.push(Event::UpkeepPaid(upkeep));
+        }
+        events.extend(self.draw_to_hand_size());
+        events
+    }
+
+    pub(crate) fn alloc_unit_id(&mut self) -> UnitId {
+        let id = UnitId(self.next_unit_id);
+        self.next_unit_id += 1;
+        id
+    }
+
+    pub(crate) fn unit_mut(&mut self, id: UnitId) -> Option<&mut Unit> {
+        self.units.iter_mut().find(|u| u.id == id)
+    }
+
+    pub(crate) fn row_count(&self, side: crate::SideId, row: Row) -> usize {
+        self.units
+            .iter()
+            .filter(|u| u.side == side && u.row == row)
+            .count()
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn energy(&self) -> u32 {
+        self.energy
+    }
+
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+
+    pub fn config(&self) -> &RulesConfig {
+        &self.config
+    }
+
+    pub fn hand(&self) -> &[CardInstanceId] {
+        &self.hand
+    }
+
+    pub fn deck_len(&self) -> usize {
+        self.deck.len()
+    }
+
+    pub fn discard(&self) -> &[CardInstanceId] {
+        &self.discard
+    }
+
+    pub fn stock(&self) -> &[CardInstanceId] {
+        &self.stock
+    }
+
+    /// Definition of a card instance. Panics on an id that does not belong to this battle.
+    pub fn card_def(&self, card: CardInstanceId) -> &CardDef {
+        self.library
+            .card(&self.cards[card.0 as usize])
+            .expect("validated at setup")
+    }
+
+    /// Living units, ordered by id.
+    pub fn units(&self) -> impl Iterator<Item = &Unit> {
+        self.units.iter()
+    }
+
+    pub fn unit(&self, id: UnitId) -> Option<&Unit> {
+        self.units.iter().find(|u| u.id == id)
+    }
+
+    pub fn player_id(&self) -> UnitId {
+        UnitId(0)
+    }
+
+    /// The telegraphed next action of a monster.
+    pub fn intent(&self, unit: UnitId) -> Option<&Intent> {
+        let u = self.unit(unit)?;
+        let UnitSource::Monster(id) = &u.source else {
+            return None;
+        };
+        let def = self.library.monster(id)?;
+        def.intents.get(u.intent_index?)
+    }
+
+    /// The player's deck list (public information): card id and count, sorted by id.
+    pub fn deck_list(&self) -> Vec<(String, usize)> {
+        let mut counts = BTreeMap::new();
+        for id in &self.cards {
+            *counts.entry(id.clone()).or_insert(0) += 1;
+        }
+        counts.into_iter().collect()
+    }
+}
