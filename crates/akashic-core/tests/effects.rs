@@ -51,7 +51,19 @@ fn library(cards: &str, scripts: &[(&str, &str)]) -> Arc<CardLibrary> {
 }
 
 fn battle(lib: &Arc<CardLibrary>, deck: &[&str], enemies: &[&str], seed: u64) -> Battle {
-    let mut setup = common::setup(deck, enemies);
+    battle_with_hand(lib, deck, enemies, seed, 5)
+}
+
+/// As `battle`, with the opening hand held to `hand_size` so a short deck is still a legal one.
+fn battle_with_hand(
+    lib: &Arc<CardLibrary>,
+    deck: &[&str],
+    enemies: &[&str],
+    seed: u64,
+    hand_size: usize,
+) -> Battle {
+    let mut setup = common::setup(&common::pad(deck), enemies);
+    setup.config.hand_size = hand_size;
     setup.seed = seed;
     Battle::new(lib.clone(), setup).expect("valid setup")
 }
@@ -81,7 +93,8 @@ fn filter_limits_targets() {
         filter = function(ctx, self, candidate) return ctx:hp(candidate) <= 3 end,
         on_play = function(ctx, self, target) ctx:damage(target, 1) end }"#;
     let lib = library(&spell("snipe"), &[("cards/snipe", script)]);
-    let mut b = battle(&lib, &["snipe"], &["goblin", "slime"], 1);
+    // A one-card deck cannot be drawn to five, so the hand_size is lowered to match it.
+    let mut b = battle_with_hand(&lib, &["snipe"], &["goblin", "slime"], 1, 1);
     let targets: Vec<Option<UnitId>> = b
         .legal_actions()
         .into_iter()

@@ -96,7 +96,12 @@ fn library(spin: usize) -> Arc<CardLibrary> {
 }
 
 fn battle(library: &Arc<CardLibrary>, deck: &[&str], enemies: &[&str]) -> Battle {
-    Battle::new(library.clone(), common::setup(deck, enemies)).unwrap()
+    // Pad the deck to hand_size: the setup refuses a deck shorter than the opening hand.
+    let mut deck = deck.to_vec();
+    while deck.len() < akashic_core::RulesConfig::default().hand_size {
+        deck.push("spark");
+    }
+    Battle::new(library.clone(), common::setup(&deck, enemies)).unwrap()
 }
 
 fn has_script_error(events: &[Event]) -> bool {

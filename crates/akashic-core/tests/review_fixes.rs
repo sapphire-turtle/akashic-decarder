@@ -14,7 +14,10 @@ fn auto_plan_does_not_suicide_player_into_counter() {
 
 #[test]
 fn auto_plan_does_not_suicide_creature_into_counter() {
-    let mut b = battle_with(&["squire"], &["turtle"], |s| s.config.max_energy = 10);
+    let mut b = battle_with(&["squire"], &["turtle"], |s| {
+        s.config.hand_size = 1;
+        s.config.max_energy = 10;
+    });
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     b.debug_clear_summoning_sickness();
     // squire HP 2 vs turtle Counter ATK 2
@@ -24,7 +27,8 @@ fn auto_plan_does_not_suicide_creature_into_counter() {
 #[test]
 fn auto_plan_skips_attackers_when_every_target_is_doomed() {
     let mut b = battle_with(&["golem", "golem"], &["goblin"], |s| {
-        s.config.max_energy = 10
+        s.config.hand_size = 2;
+        s.config.max_energy = 10;
     });
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     play(&mut b, 1, Some(Row::Front), None).unwrap();
@@ -34,7 +38,7 @@ fn auto_plan_skips_attackers_when_every_target_is_doomed() {
 
 #[test]
 fn telegraphed_attack_includes_attack_tokens() {
-    let mut b = common::battle(&["spark"; 10], &["brute"]);
+    let mut b = common::battle(&common::pad(&["spark"; 10]), &["brute"]);
     let ev = b.apply(Action::DeclareAttacks(vec![])).unwrap();
     assert_eq!(b.intent_damage(UnitId(1)), Some(5));
     assert!(
@@ -55,7 +59,7 @@ fn telegraphed_attack_includes_attack_tokens() {
 
 #[test]
 fn render_shows_monster_attack() {
-    let b = common::battle(&["spark"; 5], &["goblin", "turtle"]);
+    let b = common::battle(&common::pad(&["spark"; 5]), &["goblin", "turtle"]);
     let t = render_text(&b);
     assert!(t.contains("[U1] goblin HP 3/3 ATK "), "{t}");
     assert!(t.contains("[U2] turtle HP 10/10 ATK 2"), "{t}");

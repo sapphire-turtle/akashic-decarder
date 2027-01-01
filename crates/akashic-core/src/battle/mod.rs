@@ -55,6 +55,11 @@ pub enum SetupError {
     UnknownMonster(String),
     #[error("too many units in the {0:?} row")]
     RowFull(Row),
+    /// The setup dealt more cards than the rules allow to be held at once.
+    /// The deck is shorter than the opening hand, so the battle would open with fewer cards
+    /// than the rules say a hand holds.
+    #[error("the deck holds {cards} cards, fewer than hand_size {hand_size}")]
+    HandTooSmall { hand_size: usize, cards: usize },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,6 +124,14 @@ impl Battle {
         );
         player.base_max_hp = setup.player.max_hp;
 
+        // The opening hand is `hand_size` cards, so a deck of that many or fewer always opens
+        // full. A longer deck is fine: the draw stops when the deck and the discard run out.
+        if setup.deck.len() < setup.config.hand_size {
+            return Err(SetupError::HandTooSmall {
+                hand_size: setup.config.hand_size,
+                cards: setup.deck.len(),
+            });
+        }
         let mut battle = Battle {
             config: setup.config,
             rng: ChaCha8Rng::seed_from_u64(setup.seed),
@@ -141,6 +154,7 @@ impl Battle {
             fault: std::sync::OnceLock::new(),
             library,
         };
+
         for id in &setup.enemies {
             let def = battle
                 .library
