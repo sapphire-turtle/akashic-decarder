@@ -173,7 +173,11 @@ pub fn setup_with(
 }
 
 pub fn battle(deck: &[&str], enemies: &[&str]) -> akashic_core::Battle {
-    akashic_core::Battle::new(library(), setup(deck, enemies)).expect("valid setup")
+    let mut deck = deck.to_vec();
+    while deck.len() < akashic_core::RulesConfig::default().hand_size {
+        deck.push("spark");
+    }
+    akashic_core::Battle::new(library(), setup(&deck, enemies)).expect("valid setup")
 }
 
 /// Battle with a custom setup tweak.
