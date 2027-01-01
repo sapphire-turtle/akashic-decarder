@@ -147,6 +147,8 @@ struct State {
     aborted: Option<String>,
     abort_signal: watch::Sender<bool>,
     log: Vec<CallRecord>,
+    /// The player's message text outside tool calls, with its turn number.
+    messages: Vec<(u32, String)>,
 }
 
 /// One battle shared by the driver and a player. Cloning shares the same battle.
@@ -179,6 +181,7 @@ impl Table {
             aborted: None,
             abort_signal: watch::Sender::new(false),
             log: Vec::new(),
+            messages: Vec::new(),
         };
         Self {
             inner: Arc::new(Mutex::new(state)),
@@ -252,6 +255,23 @@ impl Table {
     /// Take the log collected so far.
     pub fn take_log(&self) -> Vec<CallRecord> {
         std::mem::take(&mut self.lock().log)
+    }
+
+    /// Record the player's message text outside tool calls, for display.
+    pub fn record_message(&self, text: &str) {
+        let turn = self.lock().battle.turn();
+        self.lock().messages.push((turn, text.to_string()));
+    }
+
+    /// Take the message text collected so far, with its turn number.
+    pub fn take_messages(&self) -> Vec<(u32, String)> {
+        std::mem::take(&mut self.lock().messages)
+    }
+
+    /// The numbered actions, as one line per action: the number and its description.
+    pub fn actions_text(&self) -> String {
+        let battle = &self.lock().battle;
+        crate::prompt::actions_text(battle, &battle.legal_actions())
     }
 }
 
@@ -369,10 +389,12 @@ impl State {
                 keyword_info(self.battle.library(), keyword).map(|t| fence_game_data(&t))
             }
             "take_action" => {
-                let index = args
-                    .get("action")
-                    .and_then(Value::as_u64)
-                    .ok_or("'action' must be the number of a listed action")?;
+                let index = match args.get("action") {
+                    Some(Value::Number(n)) => n.as_u64(),
+                    Some(Value::String(s)) => s.trim().parse().ok(),
+                    _ => None,
+                }
+                .ok_or("'action' must be the number of a listed action")?;
                 let actions = self.battle.legal_actions();
                 let action = actions.get(index as usize).cloned().ok_or_else(|| {
                     format!(

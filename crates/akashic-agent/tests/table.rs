@@ -323,3 +323,31 @@ fn activation_is_described_with_its_source() {
         )
     );
 }
+
+#[test]
+fn take_action_accepts_a_numeric_string() {
+    let t = table(Limits::default());
+    let r = t.call("take_action", &json!({"action": "0"}));
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        t.take_log().iter().any(|c| c.tool == "take_action" && c.ok),
+        "logged"
+    );
+}
+
+#[test]
+fn actions_text_lists_the_numbered_actions() {
+    let t = table(Limits::default());
+    let text = t.actions_text();
+    assert!(text.starts_with("Actions:\n"), "{text}");
+    assert!(text.contains("  0: "), "{text}");
+}
+
+#[test]
+fn messages_are_recorded_with_their_turn() {
+    let t = table(Limits::default());
+    t.record_message("I play squire.");
+    let msgs = t.take_messages();
+    assert_eq!(msgs, vec![(1, "I play squire.".to_string())]);
+    assert!(t.take_messages().is_empty());
+}

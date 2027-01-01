@@ -33,6 +33,8 @@ pub struct BattleReport {
     pub log: Vec<CallRecord>,
     /// Every prompt sent to the player, with its turn number.
     pub prompts: Vec<(u32, String)>,
+    /// The AI's own message text, with its turn number, as the table recorded it.
+    pub messages: Vec<(u32, String)>,
 }
 
 /// Play one battle to the end (or until it is aborted).
@@ -98,5 +100,6 @@ pub async fn play_battle(
         fallbacks: stats.fallbacks,
         log: table.take_log(),
         prompts,
+        messages: table.take_messages(),
     }
 }

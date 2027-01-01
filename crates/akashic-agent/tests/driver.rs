@@ -101,6 +101,7 @@ fn report(result: BattleResult) -> BattleReport {
         fallbacks: 0,
         log: Vec::new(),
         prompts: Vec::new(),
+        messages: Vec::new(),
     }
 }
 

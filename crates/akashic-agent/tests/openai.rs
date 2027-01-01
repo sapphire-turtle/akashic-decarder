@@ -188,3 +188,20 @@ async fn tool_call_without_id_aborts() {
     let PlayerError::Backend(m) = err;
     assert!(m.contains("no id"), "{m}");
 }
+
+#[tokio::test]
+async fn invalid_json_arguments_become_a_rejected_call() {
+    let (url, _rec) = common::fake_server(vec![
+        (200, tool_call("1", "get_card", "{not json")),
+        (200, text_reply("done")),
+    ])
+    .await;
+    let mut player = OpenAiPlayer::new(config(url, None));
+    let table = Table::new(common::battle(1), 1, Limits::default());
+    player.begin_battle(&table).await.unwrap();
+    player.play_turn(&table, "go").await.unwrap();
+    let log = table.take_log();
+    let card = log.iter().find(|c| c.tool == "get_card").expect("logged");
+    assert!(!card.ok, "the call must be rejected");
+    assert_eq!(card.args, json!({"raw_arguments": "{not json"}));
+}
