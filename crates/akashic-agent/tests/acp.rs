@@ -146,7 +146,7 @@ async fn tools_are_listed() {
                 .iter()
                 .map(|t| t["name"].as_str().unwrap().to_string())
                 .collect();
-            assert_eq!(names, ["get_board", "take_action", "declare_attacks"], "{response}");
+            assert_eq!(names, ["get_board", "take_action", "declare_attacks", "get_card", "get_keyword"], "{response}");
             assert!(response["result"]["result"]["tools"][1]["inputSchema"].is_object());
             send(&peer, json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}}));
             peer

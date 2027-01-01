@@ -11,6 +11,14 @@ pub enum Action {
     },
     /// Use a stocked consumable; costs no energy.
     UseStocked { slot: usize, target: Option<UnitId> },
+    /// Use an activated ability of a ready player-side unit. `source` is the equipment card the
+    /// ability comes from, or `None` for the unit's own. Taps the unit.
+    Activate {
+        unit: UnitId,
+        source: Option<CardInstanceId>,
+        ability: String,
+        target: Option<UnitId>,
+    },
     /// Declare all attacks at once. Resolves them and ends the turn.
     DeclareAttacks(Vec<AttackDecl>),
 }
@@ -47,6 +55,10 @@ pub enum ActionError {
     DuplicateAttacker(UnitId),
     #[error("unit {attacker:?} cannot reach {target:?}")]
     UnreachableTarget { attacker: UnitId, target: UnitId },
+    #[error("that unit has no such ability")]
+    UnknownAbility,
+    #[error("that ability cannot be used now")]
+    CannotActivate,
 }
 
 impl super::Battle {
@@ -54,7 +66,7 @@ impl super::Battle {
     /// for attacks it offers the auto plan and "no attacks". Build other declarations from
     /// `attack_options()`. Empty when the battle is over.
     pub fn legal_actions(&self) -> Vec<Action> {
-        if matches!(self.phase, super::Phase::Finished(_)) {
+        if matches!(self.phase(), super::Phase::Finished(_)) {
             return Vec::new();
         }
         let targets: Vec<Option<UnitId>> = std::iter::once(None)
@@ -81,14 +93,17 @@ impl super::Battle {
             }
         }
         for (slot, &card) in self.stock.iter().enumerate() {
-            let (kind, _) = self.card_def(card).kind.effects().expect("consumable");
+            let kind = self.library.card_target(&self.card_def(card).id);
             let needs_target = self.card_needs_target(card);
             for &target in &targets {
-                if needs_target == target.is_some() && self.validate_target(kind, target).is_ok() {
+                if needs_target == target.is_some()
+                    && self.validate_target(kind, target, card).is_ok()
+                {
                     actions.push(Action::UseStocked { slot, target });
                 }
             }
         }
+        actions.extend(self.legal_activations());
         let plan = self.auto_attack_plan();
         if !plan.is_empty() {
             actions.push(Action::DeclareAttacks(plan));
@@ -100,12 +115,13 @@ impl super::Battle {
     /// Whether playing this card takes a unit target.
     fn card_needs_target(&self, card: CardInstanceId) -> bool {
         use crate::{CardKind, TargetKind};
-        match &self.card_def(card).kind {
+        let def = self.card_def(card);
+        match &def.kind {
             CardKind::Creature { .. } => false,
             CardKind::Equipment { .. } => true,
-            kind => matches!(
-                kind.effects().map(|(t, _)| t),
-                Some(TargetKind::AllyUnit | TargetKind::EnemyUnit | TargetKind::AnyUnit)
+            _ => matches!(
+                self.library.card_target(&def.id),
+                TargetKind::AllyUnit | TargetKind::EnemyUnit | TargetKind::AnyUnit
             ),
         }
     }

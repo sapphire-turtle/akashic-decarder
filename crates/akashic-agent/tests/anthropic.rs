@@ -53,7 +53,7 @@ async fn request_shape() {
     assert_eq!(a.body["system"][0]["cache_control"]["type"], "ephemeral");
     assert_eq!(a.body["fallbacks"], "default");
     assert_eq!(a.body["messages"][0]["role"], "user");
-    assert_eq!(a.body["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(a.body["tools"].as_array().unwrap().len(), 5);
     assert!(a.body["tools"][1]["input_schema"].is_object());
     assert!(a.body.get("thinking").is_none());
     assert!(a.body.get("output_config").is_none());

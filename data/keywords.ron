@@ -1,0 +1,10 @@
+// Keywords. Licensed MIT OR Apache-2.0 like the code (see README).
+// `text` is for humans only: the GUI shows it on hover, and AIs never see it.
+[
+    (id: "ranged", name: "Ranged",
+        text: "Can attack from the back row, and can attack units in the enemy back row."),
+    (id: "counter", name: "Counter",
+        text: "When attacked, strike back at the attacker with this unit's attack."),
+    (id: "upkeep", name: "Upkeep", param: Some("n"),
+        text: "At the start of your turn, pay {n} energy."),
+]

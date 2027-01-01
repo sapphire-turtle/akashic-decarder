@@ -76,7 +76,7 @@ async fn request_shape() {
     assert_eq!(r.body["messages"][0]["role"], "system");
     assert_eq!(r.body["messages"][1]["content"], "go");
     let tools = r.body["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 3);
+    assert_eq!(tools.len(), 5);
     assert!(tools.iter().all(|t| t["type"] == "function"));
     assert_eq!(
         r.headers.get("authorization").map(String::as_str),

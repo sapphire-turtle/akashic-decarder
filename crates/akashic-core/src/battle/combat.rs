@@ -2,29 +2,22 @@
 
 use std::collections::HashSet;
 
+use super::ctx::Mode;
+use super::hooks::{Arg, Hit};
 use super::{Battle, Phase};
-use crate::{ActionError, AttackDecl, Event, Keyword, PLAYER_SIDE, Row, UnitId};
+use crate::{ActionError, AttackDecl, Event, PLAYER_SIDE, UnitId};
 
 impl Battle {
-    /// Alive, not summoning-sick, and in the front row or Ranged.
-    pub fn can_attack(&self, unit: UnitId) -> bool {
-        self.unit(unit).is_some_and(|u| {
-            !u.summoning_sick && (u.row == Row::Front || u.has_keyword(Keyword::Ranged))
-        })
-    }
-
-    /// Opposing units the attacker may target: the front row, plus the back row when the
-    /// front row is empty or the attacker is Ranged. Ordered by id.
+    /// Opposing units the attacker can reach and may target, ordered by id.
     pub fn attackable_targets(&self, attacker: UnitId) -> Vec<UnitId> {
         let Some(a) = self.unit(attacker) else {
             return Vec::new();
         };
-        let opponents = || self.units.iter().filter(move |u| u.side != a.side);
-        let front_empty = !opponents().any(|u| u.row == Row::Front);
-        let reach_back = front_empty || a.has_keyword(Keyword::Ranged);
-        opponents()
-            .filter(|u| u.row == Row::Front || reach_back)
+        self.units
+            .iter()
+            .filter(|u| u.side != a.side)
             .map(|u| u.id)
+            .filter(|&t| self.can_reach(attacker, t) && self.can_be_targeted(t, attacker, None))
             .collect()
     }
 
@@ -43,7 +36,7 @@ impl Battle {
     /// kill it.
     pub fn auto_attack_plan(&self) -> Vec<AttackDecl> {
         let mut options = self.attack_options();
-        options.sort_by_key(|(id, _)| std::cmp::Reverse(self.unit(*id).map_or(0, |u| u.attack())));
+        options.sort_by_key(|(id, _)| std::cmp::Reverse(self.attack(*id)));
         let mut remaining: Vec<(UnitId, i64)> = self
             .units
             .iter()
@@ -52,7 +45,7 @@ impl Battle {
             .collect();
         let mut plan = Vec::new();
         for (attacker, targets) in options {
-            let a = self.unit(attacker).expect("listed");
+            let a_attack = self.attack(attacker) as i64;
             let left = |t: &UnitId| {
                 remaining
                     .iter()
@@ -60,15 +53,21 @@ impl Battle {
                     .map_or(0, |(_, hp)| *hp)
             };
             let damage_to = |t: &UnitId| {
-                let defense = self.unit(*t).map_or(0, |u| u.defense()) as i64;
-                (a.attack() as i64 - defense).max(0)
+                self.damage_taken(
+                    *t,
+                    attacker,
+                    self.damage_dealt(attacker, Some(*t), a_attack),
+                )
             };
+            // Try the single hit on a clone: whatever strikes back, the attacker must survive.
             let safe = |t: &UnitId| {
-                let counter = self
-                    .unit(*t)
-                    .filter(|u| u.has_keyword(Keyword::Counter))
-                    .map_or(0, |u| u.attack().saturating_sub(a.defense()));
-                counter < a.hp
+                let mut trial = self.clone();
+                trial.resolve_attacks(vec![Hit {
+                    from: attacker,
+                    to: *t,
+                    amount: a_attack,
+                }]);
+                trial.unit(attacker).is_some_and(|u| u.hp > 0)
             };
             let pool: Vec<UnitId> = targets
                 .iter()
@@ -118,12 +117,10 @@ impl Battle {
     pub(crate) fn declare_attacks(&mut self, decls: Vec<AttackDecl>) -> Vec<Event> {
         let hits = decls
             .iter()
-            .map(|d| {
-                (
-                    d.attacker,
-                    d.target,
-                    self.unit(d.attacker).expect("validated").attack(),
-                )
+            .map(|d| Hit {
+                from: d.attacker,
+                to: d.target,
+                amount: self.attack(d.attacker) as i64,
             })
             .collect();
         let mut events = self.resolve_attacks(hits);
@@ -133,27 +130,50 @@ impl Battle {
         events
     }
 
-    /// Resolves (attacker, target, damage) hits and Counter damage all at once, then removes
-    /// the dead. The order of hits never changes the result.
-    pub(crate) fn resolve_attacks(&mut self, hits: Vec<(UnitId, UnitId, u32)>) -> Vec<Event> {
+    /// Resolves a batch of hits at once (spec 5.5): each declared hit may add hits through its
+    /// target's `on_attacked`; then every hit's damage is computed, all of it is applied, then
+    /// `on_damaged` runs and the dead are removed. The order of hits never changes the result.
+    pub(crate) fn resolve_attacks(&mut self, declared: Vec<Hit>) -> Vec<Event> {
         let mut events = Vec::new();
-        let mut damage: Vec<(UnitId, u32)> = Vec::new();
-        for (attacker, target, amount) in hits {
+        let mut hits = Vec::new();
+        for hit in declared {
             events.push(Event::Attacked {
-                attacker,
-                target,
-                damage: amount,
+                attacker: hit.from,
+                target: hit.to,
+                damage: hit.amount.clamp(0, u32::MAX as i64) as u32,
             });
-            damage.push((target, amount));
-            if let Some(t) = self
-                .unit(target)
-                .filter(|t| t.has_keyword(Keyword::Counter))
-            {
-                damage.push((attacker, t.attack()));
-            }
+            hits.push(hit);
+            let (more_events, added) =
+                self.dispatch_hits(hit.to, "on_attacked", &[Arg::unit(hit.from)], Mode::Attack);
+            events.extend(more_events);
+            hits.extend(added);
         }
-        for (unit, amount) in damage {
-            events.extend(self.deal_damage(unit, amount));
+        let amounts: Vec<i64> = hits
+            .iter()
+            .map(|h| {
+                let dealt = self.damage_dealt(h.from, Some(h.to), h.amount);
+                self.damage_taken(h.to, h.from, dealt)
+            })
+            .collect();
+        let mut dealt = Vec::with_capacity(hits.len());
+        for (hit, amount) in hits.iter().zip(amounts) {
+            let Some(unit) = self.unit_mut(hit.to) else {
+                dealt.push(0);
+                continue;
+            };
+            let n = (amount.clamp(0, u32::MAX as i64) as u32).min(unit.hp);
+            unit.hp -= n;
+            events.push(Event::Damaged {
+                unit: hit.to,
+                amount: n,
+            });
+            dealt.push(n);
+        }
+        for (hit, n) in hits.iter().zip(dealt) {
+            if n > 0 {
+                let args = [Arg::unit(hit.from), Arg::Int(n as i64)];
+                events.extend(self.dispatch(hit.to, "on_damaged", &args, Mode::Act));
+            }
         }
         events.extend(self.finish_batch());
         events

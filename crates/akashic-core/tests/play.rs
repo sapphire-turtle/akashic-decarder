@@ -1,7 +1,7 @@
 mod common;
 
 use akashic_core::{
-    Action, ActionError, CardInstanceId, Event, Keyword, Outcome, PLAYER_SIDE, Phase, Row, UnitId,
+    Action, ActionError, CardInstanceId, Event, Outcome, PLAYER_SIDE, Phase, Row, UnitId,
 };
 use common::{battle, battle_with, play, unit_named};
 
@@ -15,7 +15,7 @@ fn summon_costs_energy_and_is_summoning_sick() {
     assert_eq!(b.energy(), 1);
     let g = unit_named(&b, "Golem");
     assert!(g.summoning_sick && g.row == Row::Front && g.side == PLAYER_SIDE);
-    assert_eq!((g.hp, g.attack()), (5, 3));
+    assert_eq!((g.hp, b.attack(g.id)), (5, 3));
     assert!(ev.contains(&Event::Summoned {
         unit: g.id,
         row: Row::Front
@@ -99,8 +99,8 @@ fn bow_grants_ranged_and_attack() {
     let mut b = battle(&["bow"], &["goblin"]);
     let ev = play(&mut b, 0, None, Some(0)).unwrap();
     let p = b.unit(b.player_id()).unwrap();
-    assert_eq!(p.attack(), 3);
-    assert!(p.has_keyword(Keyword::Ranged));
+    assert_eq!(b.attack(p.id), 3);
+    assert!(b.has_keyword(p.id, "ranged"));
     assert_eq!(p.equipment, vec![CardInstanceId(0)]);
     assert!(ev.contains(&Event::Equipped {
         card: CardInstanceId(0),
@@ -123,11 +123,11 @@ fn defense_from_equipment_and_tokens() {
         s.config.max_energy = 10
     });
     play(&mut b, 0, None, Some(0)).unwrap();
-    assert_eq!(b.unit(b.player_id()).unwrap().defense(), 2);
+    assert_eq!(b.defense(b.player_id()), 2);
     play(&mut b, 1, Some(Row::Front), None).unwrap();
     let squire = unit_named(&b, "Squire").id;
     play(&mut b, 2, None, Some(squire.0)).unwrap();
-    assert_eq!(b.unit(squire).unwrap().defense(), 2);
+    assert_eq!(b.defense(squire), 2);
 }
 
 #[test]

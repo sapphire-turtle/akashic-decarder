@@ -4,6 +4,9 @@ use akashic_agent::{
     BattleReport, BattleResult, BoxFuture, Limits, Player, PlayerError, RandomPlayer,
     ScriptedPlayer, Summary, Table, play_battle,
 };
+use akashic_core::{
+    Battle, BattleSetup, CardLibrary, LibrarySources, Phase, PlayerSetup, Row, RulesConfig,
+};
 use serde_json::json;
 
 #[tokio::test]
@@ -112,4 +115,48 @@ fn summary_counts_aborted_separately() {
     assert!(text.contains("victories: 1"), "{text}");
     assert!(text.contains("aborted: 1"), "{text}");
     assert!(text.contains("avg HP left on victory: 10.0"), "{text}");
+}
+
+/// A monster whose `on_enter` exhausts script memory: the battle faults before turn 1.
+fn faulting_battle() -> Battle {
+    let sources = LibrarySources {
+        cards: "[]".into(),
+        monsters: r#"[(id: "hog", name: "hog", hp: 5, row: Front, target_rule: First, intents: [Attack(damage: 1)])]"#.into(),
+        keywords: "[]".into(),
+        scripts: [(
+            "monsters/hog".to_string(),
+            r#"return { on_enter = function(ctx, self) local s = string.rep("x", 40 * 1024 * 1024) end }"#.to_string(),
+        )]
+        .into(),
+    };
+    let library = std::sync::Arc::new(CardLibrary::load(&sources).expect("library loads"));
+    let setup = BattleSetup {
+        player: PlayerSetup {
+            hp: 10,
+            max_hp: 10,
+            attack: 1,
+            row: Row::Back,
+        },
+        deck: Vec::new(),
+        enemies: vec!["hog".into()],
+        config: RulesConfig::default(),
+        seed: 1,
+        shuffle_deck: false,
+    };
+    Battle::new(library, setup).expect("valid setup")
+}
+
+#[tokio::test]
+async fn fault_is_reported_as_aborted() {
+    let battle = faulting_battle();
+    assert!(matches!(
+        battle.phase(),
+        Phase::Finished(akashic_core::Outcome::Fault)
+    ));
+    let mut p = ScriptedPlayer::new(vec![]);
+    let r = play_battle(battle, 1, &mut p, Limits::default()).await;
+    match r.result {
+        BattleResult::Aborted(reason) => assert!(reason.starts_with("script fault: "), "{reason}"),
+        other => panic!("{other:?}"),
+    }
 }

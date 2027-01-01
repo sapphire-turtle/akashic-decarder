@@ -36,8 +36,10 @@ fn rally_battle(row: Row) -> Battle {
 ]"#,
         &base[..at]
     );
-    let library =
-        Arc::new(CardLibrary::from_ron(common::CARDS, &monsters).expect("test library parses"));
+    let library = Arc::new(
+        CardLibrary::load(&common::sources(common::CARDS, &monsters, "", &[]))
+            .expect("test library parses"),
+    );
     let setup = BattleSetup {
         player: PlayerSetup {
             hp: 30,
@@ -67,7 +69,7 @@ fn rally_battle(row: Row) -> Battle {
 
     let u = b.unit(brute).expect("alive");
     assert!(
-        u.tokens.contains(&Token::Attack(2)),
+        u.tokens().any(|t| *t == Token::Attack(2)),
         "{row:?}-row monster got no token: {u:?}"
     );
     b

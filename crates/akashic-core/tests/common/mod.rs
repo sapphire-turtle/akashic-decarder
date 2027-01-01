@@ -1,40 +1,140 @@
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use akashic_core::CardLibrary;
+use akashic_core::{CardLibrary, LibrarySources};
 
 pub const CARDS: &str = r#"[
-    (id: "spark", name: "Spark", cost: 1, kind: Phenomenon(target: EnemyUnit, effects: [Damage(3)])),
-    (id: "blizzard", name: "Blizzard", cost: 2, kind: Phenomenon(target: AllEnemies, effects: [Damage(2)])),
+    (id: "spark", name: "Spark", cost: 1, kind: Phenomenon),
+    (id: "blizzard", name: "Blizzard", cost: 2, kind: Phenomenon),
     (id: "squire", name: "Squire", cost: 1, kind: Creature(attack: 1, hp: 2)),
     (id: "golem", name: "Golem", cost: 2, kind: Creature(attack: 3, hp: 5)),
-    (id: "thorn", name: "Thorn", cost: 1, kind: Creature(attack: 2, hp: 3, keywords: [Counter])),
-    (id: "lord", name: "Lord", cost: 2, kind: Creature(attack: 6, hp: 8, upkeep: 1)),
-    (id: "bow", name: "Bow", cost: 1, kind: Equipment(attack: 1, keywords: [Ranged])),
+    (id: "thorn", name: "Thorn", cost: 1, kind: Creature(attack: 2, hp: 3), keywords: [("counter", None)]),
+    (id: "lord", name: "Lord", cost: 2, kind: Creature(attack: 6, hp: 8), keywords: [("upkeep", Some(1))]),
+    (id: "bow", name: "Bow", cost: 1, kind: Equipment(attack: 1), keywords: [("ranged", None)]),
     (id: "shield", name: "Shield", cost: 1, kind: Equipment(defense: 2)),
-    (id: "potion", name: "Potion", cost: 1, kind: Consumable(target: None, effects: [HealPlayer(5)])),
-    (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration(target: AllyUnit, effects: [AddToken(Defense(2))])),
-    (id: "meditate", name: "Meditate", cost: 0, kind: Skill(target: None, effects: [GainEnergy(1), Draw(1)])),
-    (id: "drain", name: "Drain", cost: 1, kind: Skill(target: EnemyUnit, effects: [Damage(2), HealPlayer(2)])),
+    (id: "potion", name: "Potion", cost: 1, kind: Consumable),
+    (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration),
+    (id: "meditate", name: "Meditate", cost: 0, kind: Skill),
+    (id: "drain", name: "Drain", cost: 1, kind: Skill),
     (id: "vest", name: "Vest", cost: 1, kind: Equipment(hp: 2)),
-    (id: "mend", name: "Mend", cost: 1, kind: Skill(target: AllyUnit, effects: [Heal(2)])),
+    (id: "mend", name: "Mend", cost: 1, kind: Skill),
 ]"#;
 
 pub const MONSTERS: &str = r#"[
     (id: "goblin", name: "goblin", hp: 3, row: Front, target_rule: First, intents: [Attack(damage: 3)]),
     (id: "slime", name: "slime", hp: 5, row: Front, target_rule: First, intents: [Attack(damage: 6)]),
-    (id: "archer", name: "archer", hp: 4, row: Back, keywords: [Ranged], target_rule: PreferPlayer, intents: [Attack(damage: 2)]),
-    (id: "turtle", name: "turtle", hp: 10, attack: 2, row: Front, keywords: [Counter], target_rule: LowestHp,
+    (id: "archer", name: "archer", hp: 4, row: Back, keywords: [("ranged", None)], target_rule: PreferPlayer, intents: [Attack(damage: 2)]),
+    (id: "turtle", name: "turtle", hp: 10, attack: 2, row: Front, keywords: [("counter", None)], target_rule: LowestHp,
         intents: [AddToken(token: Defense(1), to: SelfUnit), Attack(damage: 4)]),
-    (id: "glass_turtle", name: "glass_turtle", hp: 2, attack: 2, row: Front, keywords: [Counter], target_rule: First,
+    (id: "glass_turtle", name: "glass_turtle", hp: 2, attack: 2, row: Front, keywords: [("counter", None)], target_rule: First,
         intents: [Attack(damage: 1)]),
     (id: "brute", name: "brute", hp: 20, row: Front, target_rule: First,
         intents: [AddToken(token: Attack(2), to: SelfUnit), Attack(damage: 3)]),
 ]"#;
 
+/// Scripts of the one-shot cards in `CARDS`, added by `sources` for each card it defines.
+pub const CARD_SCRIPTS: [(&str, &str); 7] = [
+    (
+        "spark",
+        r#"return { target = "enemy_unit", on_play = function(ctx, self, target) ctx:damage(target, 3) end }"#,
+    ),
+    (
+        "blizzard",
+        r#"return { target = "all_enemies",
+            on_play = function(ctx, self, target) for _, u in ipairs(ctx:enemies(self)) do ctx:damage(u, 2) end end }"#,
+    ),
+    (
+        "potion",
+        "return { on_play = function(ctx, self, target) ctx:heal(ctx:player(), 5) end }",
+    ),
+    (
+        "guard_up",
+        r#"return { target = "ally_unit", on_play = function(ctx, self, target) ctx:add_token(target, "defense", 2) end }"#,
+    ),
+    (
+        "meditate",
+        "return { on_play = function(ctx, self, target) ctx:gain_energy(1) ctx:draw(1) end }",
+    ),
+    (
+        "drain",
+        r#"return { target = "enemy_unit",
+            on_play = function(ctx, self, target) ctx:damage(target, 2) ctx:heal(ctx:player(), 2) end }"#,
+    ),
+    (
+        "mend",
+        r#"return { target = "ally_unit", on_play = function(ctx, self, target) ctx:heal(target, 2) end }"#,
+    ),
+];
+
+pub fn data_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Every `scripts/<dir>/<id>.lua` under the data dir, keyed `"<dir>/<id>"`.
+fn data_scripts(dirs: &[&str]) -> BTreeMap<String, String> {
+    let mut scripts = BTreeMap::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(data_dir().join("scripts").join(dir)) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "lua") {
+                let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+                scripts.insert(format!("{dir}/{id}"), read(&path));
+            }
+        }
+    }
+    scripts
+}
+
+/// The shipped data: `data/*.ron` and every script.
+pub fn data_sources() -> LibrarySources {
+    LibrarySources {
+        cards: read(&data_dir().join("cards.ron")),
+        monsters: read(&data_dir().join("monsters.ron")),
+        keywords: read(&data_dir().join("keywords.ron")),
+        scripts: data_scripts(&["cards", "monsters", "keywords"]),
+    }
+}
+
+/// Test cards and monsters with the shipped keywords and keyword scripts, plus extra keyword
+/// entries (RON, without the list brackets) and extra scripts.
+pub fn sources(
+    cards: &str,
+    monsters: &str,
+    extra_keywords: &str,
+    scripts: &[(&str, &str)],
+) -> LibrarySources {
+    let shipped = read(&data_dir().join("keywords.ron"));
+    let end = shipped.rfind(']').expect("keywords.ron is a list");
+    let keywords = format!("{}{}\n]", &shipped[..end], extra_keywords);
+    let mut all = data_scripts(&["keywords"]);
+    for (id, src) in CARD_SCRIPTS {
+        if cards.contains(&format!("(id: \"{id}\", name: \"")) {
+            all.insert(format!("cards/{id}"), src.to_string());
+        }
+    }
+    for (key, src) in scripts {
+        all.insert(key.to_string(), src.to_string());
+    }
+    LibrarySources {
+        cards: cards.to_string(),
+        monsters: monsters.to_string(),
+        keywords,
+        scripts: all,
+    }
+}
+
 pub fn library() -> Arc<CardLibrary> {
-    Arc::new(CardLibrary::from_ron(CARDS, MONSTERS).expect("test library parses"))
+    Arc::new(CardLibrary::load(&sources(CARDS, MONSTERS, "", &[])).expect("test library loads"))
 }
 
 pub fn setup(deck: &[&str], enemies: &[&str]) -> akashic_core::BattleSetup {

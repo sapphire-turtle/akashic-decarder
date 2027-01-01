@@ -1,8 +1,11 @@
 //! The battle state machine.
 
+mod ability;
 mod action;
 mod combat;
+mod ctx;
 mod enemy;
+mod hooks;
 mod play;
 mod unit;
 mod zones;
@@ -14,8 +17,9 @@ use rand::SeedableRng;
 use rand::seq::SliceRandom;
 use rand_chacha::ChaCha8Rng;
 
+pub use ability::AbilityInfo;
 pub use action::{Action, ActionError, AttackDecl};
-pub use unit::{Unit, UnitSource};
+pub use unit::{Status, Temporary, Unit, UnitSource};
 
 use crate::{
     CardDef, CardInstanceId, CardLibrary, ENEMY_SIDE, Event, Intent, PLAYER_SIDE, Row, RulesConfig,
@@ -55,8 +59,12 @@ pub enum SetupError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    Victory { player_hp: u32 },
+    Victory {
+        player_hp: u32,
+    },
     Defeat,
+    /// A script exhausted the engine (memory); `Battle::fault` has the message.
+    Fault,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +93,12 @@ pub struct Battle {
     pub(crate) energy: u32,
     pub(crate) turn: u32,
     pub(crate) phase: Phase,
+    /// How many hook calls are running inside each other.
+    pub(crate) hook_depth: u32,
+    /// Integers scripts keep with `ctx:set`, by (unit, script key, key).
+    pub(crate) memory: BTreeMap<(UnitId, String, String), i64>,
+    /// The first engine fault. Set from read-only queries too, so it lives in a cell.
+    pub(crate) fault: std::sync::OnceLock<String>,
 }
 
 impl Battle {
@@ -122,6 +136,9 @@ impl Battle {
             energy: 0,
             turn: 1,
             phase: Phase::PlayerTurn,
+            hook_depth: 0,
+            memory: BTreeMap::new(),
+            fault: std::sync::OnceLock::new(),
             library,
         };
         for id in &setup.enemies {
@@ -133,7 +150,7 @@ impl Battle {
             if battle.row_count(ENEMY_SIDE, def.row) >= battle.config.row_cap(def.row) {
                 return Err(SetupError::RowFull(def.row));
             }
-            let mut unit = Unit::new(
+            let unit = Unit::new(
                 battle.alloc_unit_id(),
                 ENEMY_SIDE,
                 def.row,
@@ -142,14 +159,26 @@ impl Battle {
                 def.attack,
                 UnitSource::Monster(def.id.clone()),
             );
-            unit.keywords = def.keywords.clone();
-            unit.intent_index = Some(0);
             battle.units.push(unit);
         }
         if battle.shuffle_deck {
             battle.deck.shuffle(&mut battle.rng);
         }
+        let monsters: Vec<UnitId> = battle
+            .units
+            .iter()
+            .filter(|u| u.side == ENEMY_SIDE)
+            .map(|u| u.id)
+            .collect();
+        for m in monsters {
+            battle.dispatch(m, "on_enter", &[], ctx::Mode::Act);
+        }
+        battle.finish_batch();
+        for m in battle.monster_ids() {
+            battle.choose_intent(m, true);
+        }
         battle.start_player_turn();
+        battle.settle_fault();
         Ok(battle)
     }
 
@@ -165,6 +194,7 @@ impl Battle {
             events.push(Event::UpkeepPaid(upkeep));
         }
         events.extend(self.draw_to_hand_size());
+        events.extend(self.dispatch_side(PLAYER_SIDE, "on_turn_start"));
         events
     }
 
@@ -186,7 +216,36 @@ impl Battle {
     }
 
     pub fn phase(&self) -> Phase {
-        self.phase
+        if self.fault.get().is_some() {
+            Phase::Finished(Outcome::Fault)
+        } else {
+            self.phase
+        }
+    }
+
+    /// The card library this battle plays with.
+    pub fn library(&self) -> &Arc<CardLibrary> {
+        &self.library
+    }
+
+    /// The message of the engine fault that ended the battle, if one did.
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.get().map(String::as_str)
+    }
+
+    /// Records an engine fault and ends the battle with it, unless it is already over.
+    pub(crate) fn record_fault(&mut self, message: String) -> Option<Event> {
+        let _ = self.fault.set(message);
+        self.settle_fault()
+    }
+
+    /// Ends the battle if a fault was recorded (a read-only query can record one).
+    pub(crate) fn settle_fault(&mut self) -> Option<Event> {
+        if self.fault.get().is_some() && self.phase != Phase::Finished(Outcome::Fault) {
+            self.phase = Phase::Finished(Outcome::Fault);
+            return Some(Event::BattleEnded(Outcome::Fault));
+        }
+        None
     }
 
     pub fn energy(&self) -> u32 {
@@ -239,12 +298,7 @@ impl Battle {
 
     /// The telegraphed next action of a monster.
     pub fn intent(&self, unit: UnitId) -> Option<&Intent> {
-        let u = self.unit(unit)?;
-        let UnitSource::Monster(id) = &u.source else {
-            return None;
-        };
-        let def = self.library.monster(id)?;
-        def.intents.get(u.intent_index?)
+        self.unit(unit)?.intent.as_ref()
     }
 
     /// The player's deck list (public information): card id and count, sorted by id.
