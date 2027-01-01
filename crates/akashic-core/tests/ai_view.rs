@@ -35,6 +35,7 @@ fn legal_actions_are_all_accepted() {
 #[test]
 fn legal_actions_respect_row_caps() {
     let b = battle_with(&["golem"], &["goblin"], |s| {
+        s.config.hand_size = 1;
         s.config.front_cap = 1;
         s.player.row = Row::Front;
     });
@@ -57,7 +58,10 @@ fn legal_actions_respect_row_caps() {
 
 #[test]
 fn legal_actions_skip_unaffordable_cards() {
-    let b = battle_with(&["golem"], &["goblin"], |s| s.config.max_energy = 1);
+    let b = battle_with(&["golem"], &["goblin"], |s| {
+        s.config.hand_size = 1;
+        s.config.max_energy = 1;
+    });
     assert!(
         !b.legal_actions()
             .iter()
@@ -67,13 +71,13 @@ fn legal_actions_skip_unaffordable_cards() {
 
 #[test]
 fn ending_the_turn_is_always_legal() {
-    let b = battle(&["spark"], &["goblin"]);
+    let b = battle(&common::pad(&["spark"]), &["goblin"]);
     assert!(b.legal_actions().contains(&Action::DeclareAttacks(vec![])));
 }
 
 #[test]
 fn finished_battle_has_no_actions() {
-    let mut b = battle(&["spark"], &["goblin"]);
+    let mut b = battle(&common::pad(&["spark"]), &["goblin"]);
     play(&mut b, 0, None, Some(1)).unwrap();
     assert!(b.legal_actions().is_empty());
 }
@@ -86,7 +90,7 @@ fn render_shows_state_but_not_flavor() {
     );
     let lib =
         Arc::new(CardLibrary::load(&common::sources(&cards, common::MONSTERS, "", &[])).unwrap());
-    let b = Battle::new(lib, common::setup(&["spark"; 5], &["goblin"])).unwrap();
+    let b = Battle::new(lib, common::setup(&common::pad(&["spark"; 5]), &["goblin"])).unwrap();
     let t = render_text(&b);
     for s in [
         "Energy: 3/3",

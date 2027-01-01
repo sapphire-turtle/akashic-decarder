@@ -120,7 +120,7 @@ fn summary_counts_aborted_separately() {
 /// A monster whose `on_enter` exhausts script memory: the battle faults before turn 1.
 fn faulting_battle() -> Battle {
     let sources = LibrarySources {
-        cards: "[]".into(),
+        cards: r#"[(id: "ember", name: "Ember Bolt", cost: 1, kind: Phenomenon)]"#.into(),
         monsters: r#"[(id: "hog", name: "hog", hp: 5, row: Front, target_rule: First, intents: [Attack(damage: 1)])]"#.into(),
         keywords: "[]".into(),
         scripts: [(
@@ -137,7 +137,7 @@ fn faulting_battle() -> Battle {
             attack: 1,
             row: Row::Back,
         },
-        deck: Vec::new(),
+        deck: vec!["ember".into(); 5],
         enemies: vec!["hog".into()],
         config: RulesConfig::default(),
         seed: 1,

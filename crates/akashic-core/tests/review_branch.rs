@@ -47,7 +47,13 @@ fn rally_battle(row: Row) -> Battle {
             attack: 2,
             row: Row::Front,
         },
-        deck: vec!["potion".to_string(), "meditate".to_string()],
+        deck: vec![
+            "potion".to_string(),
+            "meditate".to_string(),
+            "spark".to_string(),
+            "spark".to_string(),
+            "spark".to_string(),
+        ],
         enemies: vec![
             "goblin".to_string(),
             "archer".to_string(),

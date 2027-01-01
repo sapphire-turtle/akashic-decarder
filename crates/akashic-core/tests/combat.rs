@@ -38,7 +38,7 @@ fn snapshot(b: &Battle) -> String {
 
 #[test]
 fn back_row_non_ranged_cannot_attack() {
-    let b = common::battle(&["spark"; 5], &["goblin"]);
+    let b = common::battle(&common::pad(&["spark"; 5]), &["goblin"]);
     assert!(!b.can_attack(b.player_id()));
     assert!(b.attack_options().is_empty());
 }
@@ -55,7 +55,7 @@ fn front_row_shields_back_row_until_empty() {
 
 #[test]
 fn ranged_reaches_back_row() {
-    let mut b = common::battle(&["bow"], &["goblin", "archer"]);
+    let mut b = common::battle(&common::pad(&["bow"]), &["goblin", "archer"]);
     play(&mut b, 0, None, Some(0)).unwrap();
     assert!(b.can_attack(b.player_id()));
     assert_eq!(
@@ -66,7 +66,7 @@ fn ranged_reaches_back_row() {
 
 #[test]
 fn summoning_sick_creature_cannot_attack() {
-    let mut b = common::battle(&["golem"], &["goblin"]);
+    let mut b = common::battle(&common::pad(&["golem"]), &["goblin"]);
     play(&mut b, 0, Some(Row::Front), None).unwrap();
     let golem = unit_named(&b, "Golem").id;
     assert!(!b.can_attack(golem));
@@ -76,6 +76,7 @@ fn summoning_sick_creature_cannot_attack() {
 #[test]
 fn focus_fire_overkill_is_lost() {
     let mut b = battle_with(&["golem", "golem"], &["goblin", "slime"], |s| {
+        s.config.hand_size = 2;
         s.config.max_energy = 10
     });
     let g = ready_front(&mut b, &[0, 1]);
@@ -98,7 +99,10 @@ fn focus_fire_overkill_is_lost() {
 
 #[test]
 fn damage_is_simultaneous_with_counter() {
-    let mut b = battle_with(&["golem"], &["turtle"], |s| s.config.max_energy = 10);
+    let mut b = battle_with(&["golem"], &["turtle"], |s| {
+        s.config.hand_size = 1;
+        s.config.max_energy = 10;
+    });
     let g = ready_front(&mut b, &[0]);
     let ev = b
         .apply(Action::DeclareAttacks(vec![decl(g[0], UnitId(1))]))
@@ -116,6 +120,7 @@ fn damage_is_simultaneous_with_counter() {
 #[test]
 fn invalid_declarations_are_rejected_without_change() {
     let mut b = battle_with(&["golem", "squire"], &["goblin", "archer"], |s| {
+        s.config.hand_size = 2;
         s.config.max_energy = 10
     });
     let g = ready_front(&mut b, &[0]);
@@ -170,6 +175,7 @@ fn invalid_declarations_are_rejected_without_change() {
 #[test]
 fn auto_plan_avoids_overkill() {
     let mut b = battle_with(&["golem", "golem"], &["goblin", "slime"], |s| {
+        s.config.hand_size = 2;
         s.config.max_energy = 10
     });
     ready_front(&mut b, &[0, 1]);
@@ -181,6 +187,7 @@ fn auto_plan_avoids_overkill() {
 #[test]
 fn auto_plan_covers_every_attacker() {
     let mut b = battle_with(&["golem", "golem", "squire"], &["goblin", "slime"], |s| {
+        s.config.hand_size = 3;
         s.config.max_energy = 10
     });
     ready_front(&mut b, &[0, 1, 2]);
