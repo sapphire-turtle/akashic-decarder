@@ -7,7 +7,7 @@ use crate::player::{BoxFuture, Player, PlayerError};
 use crate::prompt::SYSTEM_PROMPT;
 use crate::table::{Table, tool_specs};
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OpenAiConfig {
     /// Up to and including the version segment, e.g. `http://192.168.1.10:8080/v1`.
     pub base_url: String,
@@ -16,6 +16,18 @@ pub struct OpenAiConfig {
     pub api_key: Option<String>,
     /// Per request.
     pub timeout: std::time::Duration,
+}
+
+/// `Debug` never prints the API key, as [`crate::anthropic::Credentials`] does.
+impl std::fmt::Debug for OpenAiConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiConfig")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<hidden>"))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 /// The tools in Chat Completions format.
@@ -82,7 +94,14 @@ impl OpenAiPlayer {
                 return Ok(());
             }
             for call in calls {
-                let id = call["id"].as_str().unwrap_or("").to_string();
+                let id = match call["id"].as_str() {
+                    Some(id) if !id.is_empty() => id.to_string(),
+                    _ => {
+                        return Err(PlayerError::Backend(
+                            "a tool call has no id; the reply cannot be echoed back".into(),
+                        ));
+                    }
+                };
                 let name = call["function"]["name"].as_str().unwrap_or("");
                 let raw = &call["function"]["arguments"];
                 // Most servers send arguments as a JSON string; accept an object too.
