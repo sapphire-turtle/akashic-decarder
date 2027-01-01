@@ -169,7 +169,6 @@ impl ScriptEngine {
     }
 
     /// Same as `call`, with `ctx` created in a scope and passed as the first argument.
-    #[allow(dead_code)] // Battle hooks use it from a later commit on.
     pub(crate) fn call_with<T: UserData, A: IntoLuaMulti, R: FromLuaMulti>(
         &self,
         f: &Function,
@@ -203,7 +202,6 @@ impl ScriptEngine {
     }
 
     /// The Lua state, for building argument values.
-    #[allow(dead_code)] // Battle hooks use it from a later commit on.
     pub(crate) fn lua(&self) -> &Lua {
         &self.lua
     }
