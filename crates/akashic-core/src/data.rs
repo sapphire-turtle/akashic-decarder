@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::Row;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CardDef {
     pub id: String,
     pub name: String,
@@ -23,6 +24,7 @@ pub struct CardDef {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum CardKind {
     Creature {
         attack: u32,
@@ -44,16 +46,6 @@ pub enum CardKind {
     Skill,
 }
 
-impl CardKind {
-    /// Creatures, equipment and consumables stay in play; the rest are one-shots.
-    pub fn is_permanent(&self) -> bool {
-        matches!(
-            self,
-            CardKind::Creature { .. } | CardKind::Equipment { .. } | CardKind::Consumable
-        )
-    }
-}
-
 /// A keyword on a card or monster: its id, and its parameter if the keyword takes one.
 /// RON: `("upkeep", Some(1))`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +53,7 @@ pub struct KeywordRef(pub String, pub Option<i64>);
 
 /// Text for humans. AIs read scripts instead and never see this.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CardText {
     #[serde(default)]
     pub effect: Option<String>,
@@ -69,6 +62,7 @@ pub struct CardText {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AbilityText {
     pub name: String,
     pub text: String,
@@ -76,6 +70,7 @@ pub struct AbilityText {
 
 /// A keyword definition. Its behavior is the script `keywords/<id>`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct KeywordDef {
     pub id: String,
     pub name: String,
@@ -104,6 +99,7 @@ pub enum Token {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MonsterDef {
     pub id: String,
     pub name: String,

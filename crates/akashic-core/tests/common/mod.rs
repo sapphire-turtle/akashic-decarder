@@ -19,6 +19,8 @@ pub const CARDS: &str = r#"[
     (id: "guard_up", name: "Guard Up", cost: 1, kind: Alteration),
     (id: "meditate", name: "Meditate", cost: 0, kind: Skill),
     (id: "drain", name: "Drain", cost: 1, kind: Skill),
+    (id: "vest", name: "Vest", cost: 1, kind: Equipment(hp: 2)),
+    (id: "mend", name: "Mend", cost: 1, kind: Skill),
 ]"#;
 
 pub const MONSTERS: &str = r#"[
@@ -34,7 +36,7 @@ pub const MONSTERS: &str = r#"[
 ]"#;
 
 /// Scripts of the one-shot cards in `CARDS`, added by `sources` for each card it defines.
-pub const CARD_SCRIPTS: [(&str, &str); 6] = [
+pub const CARD_SCRIPTS: [(&str, &str); 7] = [
     (
         "spark",
         r#"return { target = "enemy_unit", on_play = function(ctx, self, target) ctx:damage(target, 3) end }"#,
@@ -60,6 +62,10 @@ pub const CARD_SCRIPTS: [(&str, &str); 6] = [
         "drain",
         r#"return { target = "enemy_unit",
             on_play = function(ctx, self, target) ctx:damage(target, 2) ctx:heal(ctx:player(), 2) end }"#,
+    ),
+    (
+        "mend",
+        r#"return { target = "ally_unit", on_play = function(ctx, self, target) ctx:heal(target, 2) end }"#,
     ),
 ];
 

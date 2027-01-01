@@ -187,3 +187,22 @@ fn default_config_matches_spec() {
         (5, 3, 3, 3, 3)
     );
 }
+
+#[test]
+fn rejects_unknown_card_fields() {
+    let r = load(&card(r#", defence: 2"#), &[]);
+    let msg = r
+        .expect_err("an unknown field must be rejected")
+        .to_string();
+    assert!(msg.contains("defence"), "{msg}");
+}
+
+#[test]
+fn rejects_unknown_monster_fields() {
+    let bad = r#"[(id: "m", name: "M", hp: 1, row: Front, target_rule: First, intents: [Attack(damage: 1)], defence: 2)]"#;
+    let r = CardLibrary::load(&sources(&card(""), bad, "", &[]));
+    let msg = r
+        .expect_err("an unknown field must be rejected")
+        .to_string();
+    assert!(msg.contains("defence"), "{msg}");
+}
