@@ -40,7 +40,9 @@ fn library(
 }
 
 fn battle(lib: &Arc<CardLibrary>, deck: &[&str], enemies: &[&str]) -> Battle {
-    Battle::new(lib.clone(), common::setup(deck, enemies)).expect("valid setup")
+    let mut setup = common::setup(&common::pad(deck), enemies);
+    setup.config.hand_size = setup.deck.len();
+    Battle::new(lib.clone(), setup).expect("valid setup")
 }
 
 /// Plays a cost-0 creature (hand card `card`) into `row`, then equips hand card `equip` on it.

@@ -11,7 +11,7 @@ fn end_turn(b: &mut akashic_core::Battle) -> Vec<akashic_core::Event> {
 
 #[test]
 fn hand_is_discarded_and_redrawn() {
-    let mut b = battle(&["spark"; 10], &["slime"]);
+    let mut b = battle(&common::pad(&["spark"; 10]), &["slime"]);
     end_turn(&mut b);
     assert_eq!(b.turn(), 2);
     assert_eq!(
@@ -26,7 +26,7 @@ fn hand_is_discarded_and_redrawn() {
 
 #[test]
 fn goblin_hits_exposed_player() {
-    let mut b = battle(&["spark"; 10], &["goblin"]);
+    let mut b = battle(&common::pad(&["spark"; 10]), &["goblin"]);
     end_turn(&mut b);
     assert_eq!(b.unit(b.player_id()).unwrap().hp, 27);
 }
@@ -57,7 +57,7 @@ fn archer_prefers_player_over_front() {
 
 #[test]
 fn turtle_cycles_intents() {
-    let mut b = battle(&["spark"; 10], &["turtle"]);
+    let mut b = battle(&common::pad(&["spark"; 10]), &["turtle"]);
     assert_eq!(
         b.intent(UnitId(1)),
         Some(&Intent::AddToken {
@@ -75,7 +75,7 @@ fn turtle_cycles_intents() {
 
 #[test]
 fn defense_reduces_effect_damage() {
-    let mut b = battle(&["spark"; 10], &["turtle"]);
+    let mut b = battle(&common::pad(&["spark"; 10]), &["turtle"]);
     end_turn(&mut b);
     play(&mut b, 5, None, Some(1)).unwrap();
     assert_eq!(b.unit(UnitId(1)).unwrap().hp, 8);

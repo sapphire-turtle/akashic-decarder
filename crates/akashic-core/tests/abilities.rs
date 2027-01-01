@@ -100,7 +100,7 @@ fn activations(b: &Battle, unit: UnitId) -> Vec<Action> {
 
 #[test]
 fn activation_taps_and_runs() {
-    let mut b = battle(&["goblin_archer"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer"]), &["slime"]);
     let archer = summon(&mut b, 0, true);
     let events = b
         .apply(activate(archer, None, "aimed_shot", Some(1)))
@@ -115,7 +115,7 @@ fn activation_taps_and_runs() {
 
 #[test]
 fn tapped_unit_cannot_attack_or_activate() {
-    let mut b = battle(&["goblin_archer"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer"]), &["slime"]);
     let archer = summon(&mut b, 0, true);
     b.apply(activate(archer, None, "aimed_shot", Some(1)))
         .unwrap();
@@ -129,7 +129,7 @@ fn tapped_unit_cannot_attack_or_activate() {
 
 #[test]
 fn summoning_sick_unit_cannot_activate() {
-    let mut b = battle(&["goblin_archer"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer"]), &["slime"]);
     let archer = summon(&mut b, 0, false);
     assert!(activations(&b, archer).is_empty());
     assert_eq!(
@@ -141,7 +141,7 @@ fn summoning_sick_unit_cannot_activate() {
 #[test]
 fn units_untap_next_turn() {
     // The enemy archer shoots the player, so the goblin archer survives the round.
-    let mut b = battle(&["goblin_archer"], &["archer"]);
+    let mut b = battle(&common::pad(&["goblin_archer"]), &["archer"]);
     let archer = summon(&mut b, 0, true);
     b.apply(activate(archer, None, "aimed_shot", Some(1)))
         .unwrap();
@@ -151,7 +151,7 @@ fn units_untap_next_turn() {
 
 #[test]
 fn equipment_abilities_are_listed_with_their_source() {
-    let mut b = battle(&["goblin_archer", "wand"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer", "wand"]), &["slime"]);
     let archer = summon(&mut b, 0, true);
     common::play(&mut b, 1, None, Some(archer.0)).unwrap();
     let listed: Vec<(Option<CardInstanceId>, String)> = b
@@ -172,7 +172,7 @@ fn equipment_abilities_are_listed_with_their_source() {
 
 #[test]
 fn energy_cost_is_checked_and_paid() {
-    let mut b = battle(&["goblin_archer", "wand"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer", "wand"]), &["slime"]);
     let archer = summon(&mut b, 0, true);
     common::play(&mut b, 1, None, Some(archer.0)).unwrap();
     assert_eq!(b.energy(), 3);
@@ -180,7 +180,7 @@ fn energy_cost_is_checked_and_paid() {
     assert_eq!(b.energy(), 2);
 
     let mut b = Battle::new(library(), {
-        let mut s = common::setup(&["goblin_archer", "wand"], &["slime"]);
+        let mut s = common::setup(&common::pad(&["goblin_archer", "wand"]), &["slime"]);
         s.config.max_energy = 0;
         s
     })
@@ -196,7 +196,7 @@ fn energy_cost_is_checked_and_paid() {
 
 #[test]
 fn unknown_ability_is_rejected() {
-    let mut b = battle(&["goblin_archer"], &["slime"]);
+    let mut b = battle(&common::pad(&["goblin_archer"]), &["slime"]);
     let archer = summon(&mut b, 0, true);
     assert_eq!(
         b.apply(activate(archer, None, "fireball", Some(1))),
@@ -206,7 +206,7 @@ fn unknown_ability_is_rejected() {
 
 #[test]
 fn keyword_can_allow_attacking_after_activation() {
-    let mut b = battle(&["brawler"], &["slime"]);
+    let mut b = battle(&common::pad(&["brawler"]), &["slime"]);
     let brawler = summon(&mut b, 0, true);
     b.apply(activate(brawler, None, "shout", None)).unwrap();
     assert!(b.unit(brawler).unwrap().tapped);
@@ -215,7 +215,10 @@ fn keyword_can_allow_attacking_after_activation() {
 
 #[test]
 fn every_listed_activation_is_accepted() {
-    let mut b = battle(&["goblin_archer", "wand", "brawler"], &["slime", "goblin"]);
+    let mut b = battle(
+        &common::pad(&["goblin_archer", "wand", "brawler"]),
+        &["slime", "goblin"],
+    );
     let archer = summon(&mut b, 0, true);
     common::play(&mut b, 1, None, Some(archer.0)).unwrap();
     summon(&mut b, 2, true);
@@ -234,7 +237,7 @@ fn every_listed_activation_is_accepted() {
 
 #[test]
 fn ability_filter_limits_targets() {
-    let mut b = battle(&["picky"], &["goblin", "slime"]);
+    let mut b = battle(&common::pad(&["picky"]), &["goblin", "slime"]);
     let picky = summon(&mut b, 0, true);
     let targets: Vec<Option<UnitId>> = activations(&b, picky)
         .into_iter()

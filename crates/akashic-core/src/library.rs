@@ -40,6 +40,68 @@ pub enum LoadError {
     Script { script: String, message: String },
     #[error("{owner}: ability {ability} needs both a script and a text")]
     AbilityText { owner: String, ability: String },
+    /// A name carrying a control character: it would break the line it is rendered on.
+    #[error("{owner}: {field} has a control character U+{codepoint:04X}")]
+    BadName {
+        owner: String,
+        field: String,
+        codepoint: u32,
+    },
+    /// Human text carrying a control character, for the same reason.
+    #[error("{owner}: {field} has a control character U+{codepoint:04X}")]
+    BadText {
+        owner: String,
+        field: String,
+        codepoint: u32,
+    },
+}
+
+/// The first control character of `s`, as a code point. Names and human text are rendered on
+/// one line each, so a newline or tab in them would forge the line around it.
+fn first_control(s: &str) -> Option<u32> {
+    s.chars().find(|c| c.is_control()).map(|c| c as u32)
+}
+
+/// Checks a name: no control characters, and not empty once trimmed.
+fn check_name(owner: &str, field: &str, name: &str) -> Result<(), LoadError> {
+    if let Some(cp) = first_control(name) {
+        return Err(LoadError::BadName {
+            owner: owner.into(),
+            field: field.into(),
+            codepoint: cp,
+        });
+    }
+    if name.trim().is_empty() {
+        return Err(LoadError::BadName {
+            owner: owner.into(),
+            field: field.into(),
+            codepoint: 0,
+        });
+    }
+    Ok(())
+}
+
+/// Checks human text: every part on one line, no control characters.
+fn check_text(owner: &str, text: &CardText) -> Result<(), LoadError> {
+    let bad = |field: &str, s: &str| {
+        first_control(s).map(|codepoint| LoadError::BadText {
+            owner: owner.into(),
+            field: field.into(),
+            codepoint,
+        })
+    };
+    if let Some(e) = bad("text.effect", text.effect.as_deref().unwrap_or("")) {
+        return Err(e);
+    }
+    for (id, a) in &text.abilities {
+        if let Some(e) = bad(&format!("text.abilities.{id}.name"), &a.name) {
+            return Err(e);
+        }
+        if let Some(e) = bad(&format!("text.abilities.{id}.text"), &a.text) {
+            return Err(e);
+        }
+    }
+    Ok(())
 }
 
 /// The sources a library is built from. The engine reads no files: callers pass these in.
@@ -132,6 +194,8 @@ impl CardLibrary {
     pub fn load(sources: &LibrarySources) -> Result<CardLibrary, LoadError> {
         let mut cards = HashMap::new();
         for card in parse::<CardDef>(&sources.cards)? {
+            check_name(&card.id, "name", &card.name)?;
+            check_text(&card.id, &card.text)?;
             if cards.contains_key(&card.id) {
                 return Err(LoadError::DuplicateId(card.id));
             }
@@ -139,6 +203,8 @@ impl CardLibrary {
         }
         let mut monsters = HashMap::new();
         for monster in parse::<MonsterDef>(&sources.monsters)? {
+            check_name(&monster.id, "name", &monster.name)?;
+            check_text(&monster.id, &monster.text)?;
             if monsters.contains_key(&monster.id) {
                 return Err(LoadError::DuplicateId(monster.id));
             }
@@ -146,6 +212,14 @@ impl CardLibrary {
         }
         let mut keywords = HashMap::new();
         for keyword in parse::<KeywordDef>(&sources.keywords)? {
+            check_name(&keyword.id, "name", &keyword.name)?;
+            if let Some(cp) = first_control(&keyword.text) {
+                return Err(LoadError::BadText {
+                    owner: keyword.id.clone(),
+                    field: "text".into(),
+                    codepoint: cp,
+                });
+            }
             if keywords.contains_key(&keyword.id) {
                 return Err(LoadError::DuplicateId(keyword.id));
             }

@@ -101,7 +101,7 @@ fn damaged(events: &[Event], unit: UnitId) -> Vec<u32> {
 
 #[test]
 fn mod_thorns_strikes_back() {
-    let mut b = battle(common::setup(&["golem"], &["spiky2"]));
+    let mut b = battle(common::setup(&common::pad(&["golem"]), &["spiky2"]));
     let golem = ready_creature(&mut b, 0);
     let events = attack(&mut b, golem, UnitId(1));
     assert_eq!(damaged(&events, golem).first(), Some(&2));
@@ -110,7 +110,7 @@ fn mod_thorns_strikes_back() {
 
 #[test]
 fn added_hits_do_not_trigger_on_attacked() {
-    let mut setup = common::setup(&["thorn_mail"], &["spiky3"]);
+    let mut setup = common::setup(&common::pad(&["thorn_mail"]), &["spiky3"]);
     setup.player.row = Row::Front;
     let mut b = battle(setup);
     common::play(&mut b, 0, None, Some(0)).unwrap();
@@ -127,14 +127,14 @@ fn added_hits_do_not_trigger_on_attacked() {
 
 #[test]
 fn auto_plan_avoids_mod_thorns() {
-    let mut b = battle(common::setup(&["squire"], &["spiky5"]));
+    let mut b = battle(common::setup(&common::pad(&["squire"]), &["spiky5"]));
     ready_creature(&mut b, 0);
     assert!(b.auto_attack_plan().is_empty());
 }
 
 #[test]
 fn auto_plan_leaves_the_battle_unchanged() {
-    let mut setup = common::setup(&["squire"; 7], &["spiky2", "goblin"]);
+    let mut setup = common::setup(&common::pad(&["squire"; 7]), &["spiky2", "goblin"]);
     setup.shuffle_deck = true;
     let mut b = battle(setup);
     let card = b.hand()[0].0;
@@ -150,7 +150,7 @@ fn auto_plan_leaves_the_battle_unchanged() {
 
 #[test]
 fn script_error_rolls_back_the_hook() {
-    let mut b = battle(common::setup(&["golem"], &["buggy"]));
+    let mut b = battle(common::setup(&common::pad(&["golem"]), &["buggy"]));
     let golem = ready_creature(&mut b, 0);
     let events = attack(&mut b, golem, UnitId(1));
     let events: Vec<Event> = events
@@ -171,7 +171,7 @@ fn script_error_rolls_back_the_hook() {
 
 #[test]
 fn add_hit_outside_attack_is_an_error() {
-    let mut b = battle(common::setup(&["golem"], &["grudge"]));
+    let mut b = battle(common::setup(&common::pad(&["golem"]), &["grudge"]));
     let golem = ready_creature(&mut b, 0);
     let events = attack(&mut b, golem, UnitId(1));
     assert!(

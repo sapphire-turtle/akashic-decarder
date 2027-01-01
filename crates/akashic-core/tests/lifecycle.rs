@@ -97,21 +97,21 @@ fn end_turn(b: &mut Battle) -> Vec<Event> {
 
 #[test]
 fn on_enter_runs_when_summoned() {
-    let mut b = battle(&["spring"], &["goblin"]);
+    let mut b = battle(&common::pad(&["spring"]), &["goblin"]);
     common::play(&mut b, 0, Some(Row::Back), None).unwrap();
     assert_eq!(b.energy(), 3 - 1 + 1);
 }
 
 #[test]
 fn equipment_on_enter_sees_the_wearer() {
-    let mut b = battle(&["charm"], &["goblin"]);
+    let mut b = battle(&common::pad(&["charm"]), &["goblin"]);
     common::play(&mut b, 0, None, Some(0)).unwrap();
     assert_eq!(b.attack(b.player_id()), 2 + 1 + 1);
 }
 
 #[test]
 fn on_death_can_kill_in_a_chain() {
-    let mut b = battle(&["martyr", "smite"], &["goblin"]);
+    let mut b = battle(&common::pad(&["martyr", "smite"]), &["goblin"]);
     common::play(&mut b, 0, Some(Row::Back), None).unwrap();
     let events = common::play(&mut b, 1, None, Some(2)).unwrap();
     let died: Vec<UnitId> = events
@@ -133,7 +133,7 @@ fn on_death_can_kill_in_a_chain() {
 
 #[test]
 fn on_turn_start_runs_for_the_side() {
-    let mut b = battle(&["troll"], &["goblin"]);
+    let mut b = battle(&common::pad(&["troll"]), &["goblin"]);
     common::play(&mut b, 0, Some(Row::Front), None).unwrap();
     end_turn(&mut b);
     assert_eq!(
@@ -142,7 +142,7 @@ fn on_turn_start_runs_for_the_side() {
         "hit by the goblin, then healed at turn start"
     );
 
-    let mut b = battle(&["spark"], &["regen_mob"]);
+    let mut b = battle(&common::pad(&["spark"]), &["regen_mob"]);
     common::play(&mut b, 0, None, Some(1)).unwrap();
     let events = end_turn(&mut b);
     assert!(
@@ -157,7 +157,7 @@ fn on_turn_start_runs_for_the_side() {
 
 #[test]
 fn status_with_duration_expires() {
-    let mut b = battle(&["weaken"], &["goblin"]);
+    let mut b = battle(&common::pad(&["weaken"]), &["goblin"]);
     let goblin = UnitId(1);
     assert_eq!(b.intent_damage(goblin), Some(3));
     common::play(&mut b, 0, None, Some(1)).unwrap();
@@ -176,7 +176,7 @@ fn status_with_duration_expires() {
 
 #[test]
 fn readding_a_status_replaces_it() {
-    let mut b = battle(&["envenom"], &["slime"]);
+    let mut b = battle(&common::pad(&["envenom"]), &["slime"]);
     common::play(&mut b, 0, None, Some(1)).unwrap();
     let statuses: Vec<_> = b
         .unit(UnitId(1))
@@ -196,7 +196,7 @@ fn readding_a_status_replaces_it() {
 
 #[test]
 fn remove_status_removes_it() {
-    let mut b = battle(&["cure"], &["slime"]);
+    let mut b = battle(&common::pad(&["cure"]), &["slime"]);
     let events = common::play(&mut b, 0, None, Some(1)).unwrap();
     assert!(
         events.contains(&Event::StatusRemoved {
@@ -210,7 +210,7 @@ fn remove_status_removes_it() {
 
 #[test]
 fn unknown_status_keyword_is_a_script_error() {
-    let mut b = battle(&["typo"], &["slime"]);
+    let mut b = battle(&common::pad(&["typo"]), &["slime"]);
     let events = common::play(&mut b, 0, None, Some(1)).unwrap();
     assert!(
         events
@@ -224,7 +224,7 @@ fn unknown_status_keyword_is_a_script_error() {
 /// and before it is removed — so it sees the corpse, not the board without it.
 #[test]
 fn on_leave_runs_after_on_death_and_before_the_removal() {
-    let mut b = battle(&["martyr", "smite"], &["goblin"]);
+    let mut b = battle(&common::pad(&["martyr", "smite"]), &["goblin"]);
     common::play(&mut b, 0, Some(Row::Back), None).unwrap();
     let energy_before = b.energy();
     let events = common::play(&mut b, 1, None, Some(2)).unwrap();
@@ -252,7 +252,7 @@ fn on_leave_runs_after_on_death_and_before_the_removal() {
 /// the hand is discarded and the monsters act.
 #[test]
 fn on_turn_end_runs_for_the_player_side() {
-    let mut b = battle(&["tally"], &["goblin"]);
+    let mut b = battle(&common::pad(&["tally"]), &["goblin"]);
     common::play(&mut b, 0, Some(Row::Back), None).unwrap();
     let events = end_turn(&mut b);
     assert!(
