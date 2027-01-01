@@ -164,3 +164,27 @@ async fn hung_server_times_out() {
     let PlayerError::Backend(m) = err;
     assert!(m.contains("timed out"), "{m}");
 }
+
+#[test]
+fn config_debug_hides_api_key() {
+    let cfg = config("http://127.0.0.1:1/v1".into(), Some("sk-openai-secret"));
+    let debug = format!("{cfg:?}");
+    assert!(!debug.contains("sk-openai-secret"), "{debug}");
+    assert!(debug.contains("<hidden>"), "{debug}");
+    assert!(debug.contains("127.0.0.1"), "{debug}");
+}
+
+#[tokio::test]
+async fn tool_call_without_id_aborts() {
+    let mut reply = tool_call("call_1", "take_action", r#"{"action":0,"reason":"r"}"#);
+    reply["choices"][0]["message"]["tool_calls"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("id");
+    let (url, _rec) = common::fake_server(vec![(200, reply)]).await;
+    let t = table();
+    let mut p = OpenAiPlayer::new(config(url, None));
+    let err = p.play_turn(&t, "your turn").await.unwrap_err();
+    let PlayerError::Backend(m) = err;
+    assert!(m.contains("no id"), "{m}");
+}
