@@ -10,11 +10,11 @@ use super::{Battle, Status, Temporary};
 use crate::{Event, Row, Token, UnitId};
 
 /// Largest amount a script may pass to the engine.
+pub(crate) const MAX_AMOUNT: i64 = 1_000_000;
 /// Longest key `ctx:set` accepts, in bytes.
 const MAX_MEMORY_KEY: usize = 64;
 /// Most keys one script may keep for one unit.
 const MAX_MEMORY_ENTRIES: usize = 64;
-pub(crate) const MAX_AMOUNT: i64 = 1_000_000;
 
 /// What a hook call produced besides its changes to the battle.
 #[derive(Debug, Default)]

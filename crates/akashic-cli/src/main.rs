@@ -155,10 +155,14 @@ async fn make_player(args: &Args) -> Result<Box<dyn Player>, String> {
         Kind::Random => Box::new(RandomPlayer::new(args.seed)),
         Kind::OpenAi => {
             let api_key = match &args.api_key_env {
-                Some(name) => Some(
-                    std::env::var(name)
-                        .map_err(|_| format!("environment variable {name} is not set"))?,
-                ),
+                Some(name) => {
+                    let key = std::env::var(name)
+                        .map_err(|_| format!("environment variable {name} is not set"))?;
+                    if key.trim().is_empty() {
+                        return Err(format!("environment variable {name} is empty"));
+                    }
+                    Some(key)
+                }
                 None => None,
             };
             Box::new(OpenAiPlayer::new(OpenAiConfig {
